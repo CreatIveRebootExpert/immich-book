@@ -180,12 +180,32 @@ export class ImmichClient {
     return Buffer.from(await res.arrayBuffer());
   }
 
+  /** Die ersten Bytes des Originals. Beachtet der Server den Bereich nicht, bricht die Übertragung danach ab. */
+  async head(id: string, bytes: number): Promise<Buffer> {
+    const res = await this.raw(`/assets/${encodeURIComponent(id)}/original`, { headers: { range: `bytes=0-${bytes - 1}` } });
+    const reader = res.body?.getReader();
+    const parts: Uint8Array[] = [];
+    for (let size = 0; reader && size < bytes; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      size += value.length;
+    }
+    void reader?.cancel().catch(() => {});
+    return Buffer.concat(parts).subarray(0, bytes);
+  }
+
+  /** Original, samt der Bearbeitung in Immich */
+  async original(id: string): Promise<Buffer> {
+    const res = await this.raw(`/assets/${encodeURIComponent(id)}/original?edited=true`, { signal: AbortSignal.timeout(180_000) });
+    return Buffer.from(await res.arrayBuffer());
+  }
+
   /** Beste druckbare Fassung. HEIC und RAW liefert Immich als JPEG in voller Größe. */
   async best(id: string): Promise<Buffer> {
     const { mime } = await this.asset(id);
     if (/^image\/(jpeg|png|webp|tiff|avif)$/.test(mime)) {
-      const res = await this.raw(`/assets/${encodeURIComponent(id)}/original?edited=true`, { signal: AbortSignal.timeout(180_000) });
-      return Buffer.from(await res.arrayBuffer());
+      return this.original(id);
     }
     return this.view(id, "fullsize").catch(() => this.view(id, "preview"));
   }

@@ -121,3 +121,13 @@ Belege: `6-mcp.spec.ts`, `edits.test.ts`, `ablauf.spec.ts`. Verborgen werden nur
 - [x] Doppelseite nach dem Vorbild im Buch „Probelauf“ mit Fotos aus dem Testalbum, PDF gegen Editor verglichen (Sichtprüfung in Chrome und am sRGB-PDF, 30 Seiten, 55 Fotos, Druckprüfung ohne Meldung)
 
 Belege: `design.test.ts`, `edits.test.ts`, `7-gestaltung.spec.ts`.
+
+### Nachtrag: HDR-Fotos
+
+HEIF-Fotos mit HDR (PQ oder HLG) erschienen grau, weil Immichs Vorschau die HDR-Werte unverändert als sRGB ausgibt.
+- [x] Die App erkennt HDR an der Farbkennung des Hauptbilds und rechnet das 10-Bit-Original nach sRGB um (Lichter nach ITU-R BT.2390)
+- [x] Editor, PDF, MCP und Bilder für Claude nutzen dieselbe Umrechnung; normale Fotos bleiben unverändert
+- [x] Ist das Original nicht lesbar oder in Immich bearbeitet, bleibt es bei Immichs Fassung
+- [x] Läuft im fertigen Build und im Container
+
+Belege: `hdr.test.ts`, `3-druck.spec.ts`, `ablauf.spec.ts`; am Testalbum per Sichtprüfung, auch gegen Vorschauen, die Immich selbst schon richtig umgerechnet hatte. HLG ist nur rechnerisch geprüft, dafür lag kein Foto vor. Der erste Aufruf dauert je HDR-Foto ein bis zwei Sekunden, danach kommt es aus dem Cache.

@@ -1,5 +1,7 @@
 /** Nachbau der genutzten Immich-Endpunkte mit künstlichen Fotos. Start: npm run mock:immich */
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import path from "node:path";
 import sharp from "sharp";
 
 const PORT = Number(process.env.MOCK_PORT || 3199);
@@ -11,13 +13,15 @@ const ALBUMS = [
   { id: uuid(9, 2), name: "Testalbum groß", count: 200, videos: 0 },
 ];
 const PEOPLE = ["Ada", "Bruno", "Cleo"];
+/** HDR-Foto (PQ, BT.2020) wie aus einer Kamera, dazu die flaue Fassung, die Immich daraus macht */
+const HDR = { heic: readFileSync(path.join(import.meta.dirname, "fixtures/hdr-pq.heic")), view: path.join(import.meta.dirname, "fixtures/hdr-pq-immich.png") };
 const PLACES = [["Husum", "Deutschland"], ["Skagen", "Dänemark"], [null, null]];
 type P = ReturnType<typeof photo>;
 function photo(album: number, i: number) {
   const portrait = i % 4 === 1;
   const [w, h] = i % 11 === 7 ? [900, 600] : portrait ? [3000, 4000] : i % 9 === 4 ? [4000, 4000] : [4500, 3000];
   const faces = i % 3 === 0 ? 0 : i % 3;
-  return { id: uuid(album, i), i, w, h, faces, turned: portrait, heic: i % 13 === 6, sign: i % 8 === 3, video: false };
+  return { id: uuid(album, i), i, w, h, faces, turned: portrait, heic: i % 13 === 6, sign: i % 8 === 3, hdr: i === 45, video: false };
 }
 const photos = new Map<string, P>();
 const byAlbum = new Map(ALBUMS.map((a, n) => {
@@ -41,6 +45,7 @@ function image(p: P, kind: string) {
   const key = `${p.id}|${kind}`;
   const edge = kind === "thumbnail" ? 250 : kind === "preview" ? 1440 : 0;
   const make = async () => {
+    if (p.hdr) return kind === "original" ? HDR.heic : sharp(HDR.view).resize({ width: edge || p.w }).jpeg({ quality: 95 }).toBuffer();
     const full = sharp(svg(p)).flatten();
     if (edge) return full.resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true }).jpeg().toBuffer();
     // Hochkante Originale liegen wie bei echten Kameras quer mit EXIF-Drehung vor.
@@ -103,6 +108,6 @@ createServer(async (req, res) => {
   if (!m[2]) return json(asset(p));
   if (m[2] === "ocr") return json(p.sign ? [{ text: "Café am Hafen", textScore: 0.97, x1: 0.1, y1: 0.7, x2: 0.6, y2: 0.7, x3: 0.6, y3: 0.84, x4: 0.1, y4: 0.84 }] : []);
   const data = await image(p, m[2] === "original" ? "original" : url.searchParams.get("size") ?? "thumbnail");
-  res.writeHead(200, { "content-type": "image/jpeg" });
+  res.writeHead(200, { "content-type": p.hdr && m[2] === "original" ? "image/heic" : "image/jpeg" });
   res.end(data);
 }).listen(PORT, "127.0.0.1", () => console.log(`Immich-Nachbau auf http://127.0.0.1:${PORT}`));

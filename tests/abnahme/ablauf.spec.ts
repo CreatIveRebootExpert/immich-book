@@ -1,9 +1,10 @@
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import sharp from "sharp";
 import { close, inspect } from "../check-pdf";
 import { connect } from "../mcp-client";
-import { accounts, CLAUDE_KEY, KEY, load, put, saved, textEl, watch } from "../e2e/helpers";
+import { accounts, CLAUDE_KEY, KEY, load, photoId, put, saved, textEl, watch } from "../e2e/helpers";
 
 const ICC = process.env.TEST_ICC || "/Library/ColorSync/Profiles/ISOcoated_v2_300_eci.icc";
 
@@ -73,6 +74,9 @@ test("M7: Anmeldung, Album, Auto-Layout, Claude, Nacharbeit, CMYK-Export, Neusta
   await saved(page);
 
   // Text auf zwei Seiten, in zwei Schriften
+  // HDR-Foto: Decoder und Rechen-Thread müssen auch im Container laufen. Immichs flaue Fassung zeigt Weiß als 148.
+  const hdr = await sharp(await (await page.request.get(`/api/assets/${photoId(45)}/image?size=large`)).body()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  expect(hdr.data[(Math.floor(hdr.info.height / 4) * hdr.info.width + Math.floor(hdr.info.width / 6)) * 3]).toBeGreaterThan(205);
   await put(page, id, (b) => { b.pages[2].elements.push(textEl("t1", "Größe Übermaß", [20, 20, 150, 20])); b.pages[3].elements.push(textEl("t2", "Straße am Meer", [20, 20, 150, 20], { font: "Inter", bold: true })); });
   await page.reload();
 

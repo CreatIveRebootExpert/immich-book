@@ -5,7 +5,7 @@ import type { Project, User } from "@prisma/client";
 import type { Asset, Book, Page } from "../book/types";
 import { loadFonts, usedFonts } from "../fonts/server";
 import { albumAssets, knownPeople, mapLimit } from "../immich/assets";
-import { immichFor } from "../immich/for-user";
+import { screenSource } from "../imaging/source";
 import { AiError, ask, MAX_TOKENS, PRICE, type Image } from "./claude";
 import { anthropicKeyFor } from "./key";
 import { applyTexts, buildPages, fillGaps, split, textFields, type Part, type Privacy } from "./plan";
@@ -73,10 +73,9 @@ export function estimate(p: Prepared): AiEstimate {
 
 /** Verkleinert und ohne EXIF; wird nur nach Freigabe im Projekt aufgerufen. */
 async function images(user: User, photos: Asset[], signal: AbortSignal): Promise<Image[]> {
-  const immich = immichFor(user);
   return mapLimit(photos, 6, async (p, i) => {
     signal.throwIfAborted();
-    const jpeg = await sharp(await immich.view(p.id, "preview")).autoOrient().resize({ width: IMAGE_EDGE, height: IMAGE_EDGE, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer();
+    const jpeg = await sharp(await screenSource(user, p.id)).autoOrient().resize({ width: IMAGE_EDGE, height: IMAGE_EDGE, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer();
     return { alias: `f${i + 1}`, jpeg };
   });
 }

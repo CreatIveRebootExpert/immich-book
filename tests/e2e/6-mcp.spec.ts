@@ -112,7 +112,12 @@ test("M8: ohne Freigabe enthält keine Antwort Bilder, Namen, Dateinamen oder Im
   await a.call("save_version", { book, name: "Stand vor Reise" });
   await page.request.post(`/api/projects/${book}/versions`, { data: { reason: "Für Cleo" } });
   const f = (await a.call("list_photos", { book })).fotos[0].id;
-  await a.call("list_albums"); await a.call("list_books"); await a.call("read_book", { book });
+  await a.call("list_albums");
+  // Parallel laufende Tests geben Namen in ihren eigenen Büchern frei, aus der Liste zählt deshalb nur dieses Buch.
+  const own = (await a.call("list_books")).buecher.filter((b: { book: string }) => b.book === book);
+  expect(own).toHaveLength(1);
+  a.log.splice(-1, 1, JSON.stringify(own));
+  await a.call("read_book", { book });
   for (let p = 1; p <= 6; p++) await a.call("read_page", { book, page: p });
   await a.call("search_photos", { book, query: "hafen" }); await a.call("search_photos", { book, similar_to: f });
   await a.call("check_book", { book }); await a.call("list_versions", { book }); await a.call("export_status", { book }); await a.call("list_design_options");

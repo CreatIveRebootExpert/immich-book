@@ -4,12 +4,34 @@ import sharp from "sharp";
 import { BACKGROUNDS } from "../../src/lib/book/presets";
 import { FONTS } from "../../src/lib/fonts/catalog";
 import { close, inspect } from "../check-pdf";
-import { createBook, difference, exportPdf, FX, gs, KEY, LARGE, login, open, photoEl, photoId, put, raster, shotPage, textEl, withAssets } from "./helpers";
+import { createBook, difference, exportPdf, FX, gs, KEY, LARGE, login, open, photoEl, photoId, put, raster, shotPage, SMALL, textEl, withAssets } from "./helpers";
 
 const ICC = process.env.TEST_ICC || "/Library/ColorSync/Profiles/ISOcoated_v2_300_eci.icc";
 test.beforeEach(async ({ page }) => {
   await login(page);
   await page.request.put("/api/immich/key", { data: { key: KEY } });
+});
+
+test("HDR-Fotos sind in Vorschau und PDF richtig umgerechnet", async ({ browser }) => {
+  const page = await (await browser.newContext({ deviceScaleFactor: 2, viewport: { width: 1600, height: 1000 }, baseURL: "http://localhost:3101" })).newPage();
+  await login(page);
+  const id = await createBook(page, { title: "HDR", pages: 2 });
+  const hdr = photoId(45);
+  const { photos } = await (await page.request.get(`/api/albums/${SMALL}`)).json();
+  await put(page, id, (b) => { for (const p of photos) b.assets[p.id] = p; b.pages[1].elements = [photoEl("h", hdr, [15, 40, 180, 120])]; });
+  const res = await page.request.get(`/api/assets/${hdr}/image?size=large`);
+  const { data, info } = await sharp(await res.body()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const field = (x: number, y: number) => [...data.subarray((Math.floor((y * info.height) / 4) * info.width + Math.floor((x * info.width) / 6)) * 3).subarray(0, 3)];
+  // Immichs Fassung zeigt Weiß als Grau (148) und Rot als 120/87/79
+  expect(Math.min(...field(1, 1))).toBeGreaterThan(205);
+  expect(field(1, 3)[0]).toBeGreaterThan(field(1, 3)[1] * 2);
+  const pdf = await exportPdf(page, id);
+  await open(page, id);
+  await page.keyboard.press("PageDown");
+  await expect(page.locator('[data-page="1"]')).toBeVisible();
+  const d = await difference(await shotPage(page, 1), raster(pdf, 2));
+  expect(d.mean).toBeLessThan(3);
+  expect(d.off).toBeLessThan(0.01);
 });
 
 test("M4/M5: Editor und PDF stimmen überein", async ({ browser }) => {

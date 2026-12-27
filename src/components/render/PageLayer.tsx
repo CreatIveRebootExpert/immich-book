@@ -12,7 +12,8 @@ export const useFontVersion = () => useSyncExternalStore(subscribeFonts, fontVer
 
 export function imageUrl(assetId: string, size: Size, effects: object = {}) {
   const fx = Object.fromEntries(Object.entries(effects).filter(([k, v]) => v !== NO_EFFECTS[k as keyof typeof NO_EFFECTS]));
-  const q = new URLSearchParams({ size });
+  // v zählt hoch, wenn sich die Umrechnung ändert, sonst zeigt der Browser einen Tag lang die alten Bilder
+  const q = new URLSearchParams({ size, v: "4" });
   if (Object.keys(fx).length) q.set("fx", JSON.stringify(fx));
   return `/api/assets/${assetId}/image?${q}`;
 }

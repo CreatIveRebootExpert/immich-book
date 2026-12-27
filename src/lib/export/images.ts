@@ -4,8 +4,7 @@ import sharp from "sharp";
 import { bleedRect, cropRect, pictureRect, type Rect } from "../book/geometry";
 import type { Asset, Book, Effects } from "../book/types";
 import { pixelRegion, renderImage } from "../imaging/pipeline";
-import { cached } from "../imaging/cache";
-import { immichFor } from "../immich/for-user";
+import { printSource } from "../imaging/source";
 import { mapLimit } from "../immich/assets";
 
 type Need = { asset: Asset; effects: Partial<Effects>; frame: { w: number; h: number }; visible: Rect };
@@ -31,14 +30,13 @@ function needs(book: Book): Map<string, Need> {
 export type PrintImage = { data: Buffer; region: Rect };
 /** Rendert jedes Bild in Zielauflösung; mehr Pixel als nötig würden das PDF nur aufblähen. */
 export async function printImages(user: User, book: Book, onDone: (done: number, total: number) => void, signal: AbortSignal): Promise<Map<string, PrintImage>> {
-  const immich = immichFor(user);
   const list = [...needs(book)];
   let done = 0;
   const pairs = await mapLimit(list, 3, async ([key, n]) => {
     signal.throwIfAborted();
     let source: Buffer;
     try {
-      source = await cached(user.id, `v1|best|${n.asset.id}`, () => immich.best(n.asset.id));
+      source = await printSource(user, n.asset.id);
     } catch (e) {
       throw new Error(`„${n.asset.name}“ konnte nicht geladen werden: ${(e as Error).message}`);
     }

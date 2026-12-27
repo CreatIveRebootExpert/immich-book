@@ -9,6 +9,7 @@ Next.js 16, React 19, Prisma/SQLite, sharp, Playwright-Chromium, Ghostscript. Ob
 - **Text** bricht `layoutText` mit fontkit-Metriken um, nicht der Browser.
 - **Gestaltung** (`src/lib/design/*`): Farben und Schriften kommen aus dem Buchstil über Textrollen, Ornamente aus `ornaments.ts`. Fremde SVG nur über `svg.ts`.
 - **Effekte** rechnet nur `src/lib/imaging/pipeline.ts`; Radien sind relativ zur Bildgröße.
+- **Ausgangsbilder** holen nur `screenSource` und `printSource` (`imaging/source.ts`). HDR-Fotos (PQ/HLG) rechnen sie aus dem Original um (`hdr.ts`, im Thread `hdr-worker.ts`), nie aus Immichs Vorschau: Die ist mal umgerechnet, mal nicht. Ändert sich die Umrechnung, die Cache-Kennung dort, in `preview.ts` und `v` in `imageUrl` hochzählen.
 - **Immich** wird nur gelesen, ausschließlich über `src/lib/immich/client.ts` (v3.2 und v4).
 - **Claude** (`src/lib/ai/*`) wählt nur Vorlage, Fotos, Hintergrund und Text. Maße rechnet der Solver. Was den Server verlässt, legt allein `describePhoto` in `plan.ts` fest; Bilder nur mit `aiAllowImages`, Namen nur mit `aiAllowNames`. Echte Läufe kosten Geld, Tests nutzen `tests/mock-claude.ts`.
 - **MCP** (`src/lib/mcp/*`, `/api/mcp`): Änderungen nur über `changeBook`, das Revision, Sperren und Zwischenstand sichert. Freie Texte in Antworten gehen durch `say`, Fotos nur als `key`. Seiten zählen dort ab 1.
