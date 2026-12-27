@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PRINT, newBook } from "../book/presets";
-import type { Asset } from "../book/types";
+import { TEXT_DEFAULTS } from "../book/schema";
+import type { Asset, TextElement } from "../book/types";
 import { FALLBACK } from "../render/text";
 import { applyTexts, buildPages, describeAll, fillGaps, hideNames, readable, split } from "./plan";
 
@@ -41,7 +42,7 @@ it("wirft erfundene und doppelte Fotos weg, ersetzt unpassende Vorlagen und fül
 });
 it("ändert bei Texten nur den Wortlaut", () => {
   const b = book(2);
-  const text = { id: "a", type: "text" as const, x: 20, y: 20, w: 60, h: 10, rotation: 3, opacity: 1, text: "Alt", font: "Lora", bold: false, italic: false, sizePt: 12, color: "#000000", align: "left" as const, valign: "top" as const, lineHeight: 1.3, letterSpacing: 0 };
+  const text: TextElement = { ...TEXT_DEFAULTS, id: "a", type: "text", x: 20, y: 20, w: 60, h: 10, rotation: 3, text: "Alt", font: "Lora", sizePt: 12, color: "#000000" };
   b.pages[0].elements = [text, { ...text, id: "b" }];
   const r = applyTexts({ texts: [{ id: "t1", text: "Neu" }, { id: "t1", text: "Nochmal" }, { id: "t2", text: "lang ".repeat(100) }, { id: "t9", text: "x" }] }, b, () => FALLBACK);
   expect(r).toMatchObject({ changed: 1, tooLong: 1 });

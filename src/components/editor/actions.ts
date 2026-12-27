@@ -1,8 +1,12 @@
-import { bounds, bleedRect, cropRect, pageSide, safeRect, type Rect } from "@/lib/book/geometry";
-import { NO_EFFECTS } from "@/lib/book/schema";
-import type { Asset, Background, Element, PhotoElement, TextElement } from "@/lib/book/types";
+import { bounds, bleedRect, cropRect, pageSide, pictureRect, safeRect, type Rect } from "@/lib/book/geometry";
+import { NO_EFFECTS, PHOTO_DEFAULTS, TEXT_DEFAULTS } from "@/lib/book/schema";
+import type { Asset, Background, BookStyle, Element, OrnamentElement, PhotoElement, ShapeElement, TextElement, TextRole } from "@/lib/book/types";
 import { emptyPage } from "@/lib/book/presets";
-import { DEFAULT_FONT } from "@/lib/fonts/catalog";
+import { captionStyle, restyle, roleText, styleFonts, styleTexts } from "@/lib/design/apply";
+import { designPages, placeDesign, type Design, type DesignTexts } from "@/lib/design/layouts";
+import { artOf, type Art } from "@/lib/design/ornaments";
+import { textsOf } from "@/lib/book/parts";
+import { browserMetrics, ensureFonts } from "@/lib/fonts/browser";
 import type { Photo } from "@/lib/immich/types";
 import { smartCrop, textElement } from "@/lib/layout/solver";
 import { slots, type Template } from "@/lib/layout/templates";
@@ -14,12 +18,12 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 const blocked = () => !!get().doc.pages[get().page]?.locked;
 
 export const newPhoto = (r: Rect, asset: Asset | null): PhotoElement => ({
-  id: makeId(), type: "photo", x: r2(r.x), y: r2(r.y), w: r2(r.w), h: r2(r.h), rotation: 0, opacity: 1, assetId: asset?.id ?? null,
-  crop: asset ? smartCrop(asset, r) : { cx: 0.5, cy: 0.5, zoom: 1 }, effects: { ...NO_EFFECTS }, radius: 0, border: { width: 0, color: "#ffffff" },
+  ...PHOTO_DEFAULTS, border: { ...PHOTO_DEFAULTS.border }, id: makeId(), type: "photo", x: r2(r.x), y: r2(r.y), w: r2(r.w), h: r2(r.h), assetId: asset?.id ?? null,
+  crop: asset ? smartCrop(asset, r) : { cx: 0.5, cy: 0.5, zoom: 1 }, effects: { ...NO_EFFECTS },
 });
 export const newText = (r: Rect): TextElement => ({
-  id: makeId(), type: "text", x: r2(r.x), y: r2(r.y), w: r2(r.w), h: r2(r.h), rotation: 0, opacity: 1, text: "Dein Text", font: DEFAULT_FONT, bold: false, italic: false,
-  sizePt: 18, color: "#000000", align: "center", valign: "middle", lineHeight: 1.3, letterSpacing: 0,
+  ...TEXT_DEFAULTS, id: makeId(), type: "text", x: r2(r.x), y: r2(r.y), w: r2(r.w), h: r2(r.h), text: "Dein Text",
+  font: get().doc.style.roles.body.font, sizePt: 18, color: get().doc.style.colors.ink, align: "center", valign: "middle",
 });
 function insert(el: Element, page = get().page) {
   if (get().doc.pages[page].locked) return;
@@ -42,7 +46,7 @@ export function placePhoto(photo: Photo, at?: { page: number; x: number; y: numb
   const chosen = at ? at.frame : (selected(get()).find((e) => e.type === "photo" && !e.assetId)?.id ?? get().doc.pages[page].elements.find((e) => e.type === "photo" && !e.assetId)?.id);
   const frame = get().doc.pages[page].elements.find((e) => e.id === chosen && e.type === "photo");
   if (frame) {
-    edit([frame.id], (e) => { if (e.type === "photo") { e.assetId = asset.id; e.crop = smartCrop(asset, e); } });
+    edit([frame.id], (e) => { if (e.type === "photo") { e.assetId = asset.id; e.crop = smartCrop(asset, pictureRect(e)); } });
     return select([frame.id], page);
   }
   const s = safeRect(get().doc.print, pageSide(page));
@@ -150,6 +154,7 @@ export function applyTemplateToPage(template: Template) {
   const old = doc.pages[page].elements;
   const photos = old.filter((e): e is PhotoElement => e.type === "photo" && !!e.assetId && !!assets[e.assetId]);
   const texts = old.filter((e) => e.type === "text");
+  const decoration = old.filter((e) => e.type === "shape" || e.type === "ornament");
   if (photos.length > template.photos) return;
   const list = [...photos.map((e) => assets[e.assetId!]), ...Array.from({ length: template.photos - photos.length }, (_, i) => BLANK(i))];
   const { elements } = applyTemplate({ template, photos: list, print: doc.print, side: pageSide(page), makeId });
@@ -158,16 +163,17 @@ export function applyTemplateToPage(template: Template) {
     if (e.type !== "photo") return e;
     if (e.assetId?.startsWith("leer-")) return { ...e, assetId: null, crop: { cx: 0.5, cy: 0.5, zoom: 1 } };
     const from = pool.splice(pool.findIndex((o) => o.assetId === e.assetId), 1)[0];
-    return { ...e, effects: from.effects, radius: from.radius, border: from.border };
+    const kept = { ...e, effects: from.effects, radius: from.radius, border: from.border, polaroid: from.polaroid, caption: from.caption, shadow: from.shadow };
+    return from.polaroid ? { ...kept, crop: smartCrop(assets[from.assetId!], pictureRect(kept)) } : kept;
   });
   const s = slots(template, safeRect(doc.print, pageSide(page)), doc.print.minGap, list.map((p) => p.width / p.height));
   s.texts.forEach((t, i) => {
     const from = texts[i];
     if (from?.type === "text") next.push({ ...from, x: r2(t.rect.x), y: r2(t.rect.y), w: r2(t.rect.w), h: r2(t.rect.h), rotation: 0 });
-    else next.push(textElement(makeId(), t.rect, t.role, t.role === "title" ? "Titel" : "Bildtext"));
+    else next.push(...styleTexts([textElement(makeId(), t.rect, t.role, t.role === "title" ? "Titel" : "Bildtext")], doc.style, doc.pages[page].background));
   });
   next.push(...texts.slice(s.texts.length));
-  change((d) => { d.pages[page].elements = next; });
+  change((d) => { d.pages[page].elements = [...decoration, ...next]; });
   select([]);
 }
 
@@ -201,3 +207,72 @@ export function moveSpread(at: number, dir: -1 | 1) {
   useEditor.setState({ page: target, selection: [], cropping: null });
 }
 export const toggleLock = () => change((d) => { const p = d.pages[get().page]; p.locked = !p.locked; });
+
+export const addShape = (shape: ShapeElement["shape"]) => {
+  const { colors } = get().doc.style;
+  const size = shape === "line" ? { w: 40, h: 2 } : { w: 40, h: 40 };
+  insert({ ...centered(size.w, size.h), id: makeId(), type: "shape", shape, rotation: 0, opacity: 1, across: "no", fill: shape === "line" ? null : colors.ornament, stroke: colors.accent, strokeWidth: shape === "line" ? 0.3 : 0, dashed: false, radius: 0 });
+};
+export function addOrnament(ornament: string, art: Art | null = null) {
+  const size = artOf({ ornament, art });
+  if (!size) return;
+  const k = (get().doc.print.width * 0.4) / Math.max(size.w, size.h);
+  const r = centered(Math.max(1, r2(size.w * k)), Math.max(1, r2(size.h * k)));
+  insert({ ...r, x: r2(r.x), y: r2(r.y), id: makeId(), type: "ornament", ornament, art, rotation: 0, opacity: 1, across: "no", color: get().doc.style.colors.ornament, flip: false } satisfies OrnamentElement);
+}
+export const setPolaroid = (id: string, on: boolean) => edit([id], (e) => {
+  if (e.type !== "photo") return;
+  e.polaroid = on ? { side: r2(e.w * 0.05), bottom: r2(e.w * 0.2), color: "#ffffff" } : null;
+  if (on && !e.shadow) e.shadow = 0.4;
+  if (on && !e.caption) e.caption = { text: "", ...captionStyle(get().doc.style) };
+  const asset = e.assetId ? get().assets[e.assetId] : undefined;
+  if (asset) e.crop = smartCrop(asset, pictureRect(e));
+});
+
+/** Baut Seite oder Doppelseite neu; vorhandene Fotos und Texte ziehen in die Gestaltung um. */
+export async function applyDesign(design: Design) {
+  await ensureFonts(styleFonts(get().doc.style));
+  const { doc, page, assets } = get();
+  const at = designPages(design, doc.pages.length, page);
+  if (!at || at.some((i) => doc.pages[i].locked)) return;
+  const old = at.flatMap((i) => doc.pages[i].elements);
+  const photos = old.filter((e): e is PhotoElement => e.type === "photo" && !!e.assetId && !!assets[e.assetId]);
+  if (photos.length > design.photos) return;
+  const texts: DesignTexts = {};
+  const rest: TextElement[] = [];
+  for (const t of old.flatMap(textsOf)) {
+    if (t.role && design.texts.includes(t.role) && !texts[t.role]) texts[t.role] = t.text;
+    else if (!t.role && t.id.endsWith("-caption") && design.texts.includes("caption") && !texts.caption) texts.caption = t.text;
+    else rest.push(t);
+  }
+  // Texte ohne Rolle: Der größte ist vermutlich der Titel, der längste der Fließtext.
+  const lost: TextElement[] = [];
+  for (const t of rest.sort((a, b) => b.sizePt - a.sizePt)) {
+    const wish: TextRole[] = t.text.length > 120 ? ["body"] : ["title", "subtitle", "caption", "body", "overline"];
+    const free = wish.find((r) => design.texts.includes(r) && !texts[r]);
+    if (free) texts[free] = t.text; else lost.push(t);
+  }
+  const { pages } = placeDesign(doc, page, { design, photos: photos.map((e) => assets[e.assetId!]), texts, makeId, metrics: browserMetrics, samples: true });
+  const pool = [...photos];
+  const next = pages.map((p, i) => (!at.includes(i) ? p : {
+    ...p, elements: [
+      ...p.elements.map((e) => { const n = e.type === "photo" ? pool.findIndex((o) => o.assetId === e.assetId) : -1; return n < 0 ? e : { ...e, effects: pool.splice(n, 1)[0].effects }; }),
+      // Was keinen Platz findet, bleibt auf der Seite stehen statt zu verschwinden.
+      ...(i === page ? lost.map((t) => (t.id.endsWith("-caption") ? { ...t, id: makeId() } : t)) : []),
+    ],
+  }));
+  change((d) => { d.pages = next; });
+  select([]);
+}
+
+/** Wechselt den Buchstil; ein Undo-Schritt, beim Ziehen am Farbfeld zusammengefasst. */
+export async function setStyle(style: BookStyle, key: string | null = null) {
+  await ensureFonts([...styleFonts(style), ...get().doc.pages.flatMap((p) => p.elements.flatMap(textsOf))]);
+  const { doc } = get();
+  change((d) => { d.pages = restyle(doc.pages, doc.style, style, browserMetrics); d.style = style; }, key);
+}
+export const setRole = (id: string, role: TextRole | null) => edit([id], (e) => {
+  if (e.type !== "text") return;
+  e.role = role;
+  if (role) { const { font, bold, italic, sizePt, color, lineHeight, letterSpacing, hyphenate, paragraphSpacing } = roleText(e.id, get().doc.style, role, e, e.text); Object.assign(e, { font, bold, italic, sizePt, color, lineHeight, letterSpacing, hyphenate, paragraphSpacing }); }
+});

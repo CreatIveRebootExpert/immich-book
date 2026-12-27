@@ -1,4 +1,4 @@
-import type { Asset, Crop, Element, Face, Page, PhotoElement, PrintSettings } from "./types";
+import type { Asset, BookStyle, Crop, Element, Face, Page, PhotoElement, PrintSettings } from "./types";
 
 export const MM_PER_INCH = 25.4;
 export const PT_PER_MM = 72 / MM_PER_INCH;
@@ -60,15 +60,27 @@ export function cropRect(asset: { width: number; height: number }, frame: { w: n
   return { x: clamp(crop.cx - w / 2, 0, 1 - w), y: clamp(crop.cy - h / 2, 0, 1 - h), w, h };
 }
 
-export function effectiveDpi(asset: { width: number; height: number }, el: { w: number; h: number; crop: Crop }) {
-  return (cropRect(asset, el, el.crop).w * asset.width) / (el.w / MM_PER_INCH);
+type Framed = Rect & { polaroid?: PhotoElement["polaroid"] };
+/** Fläche des eigentlichen Bildes; beim Sofortbild liegt sie innerhalb des Papierrands. */
+export function pictureRect(el: Framed): Rect {
+  const p = el.polaroid;
+  if (!p) return { x: el.x, y: el.y, w: el.w, h: el.h };
+  // Auch in winzigen Rahmen bleibt ein Bild übrig.
+  const k = Math.min(1, (el.w * 0.8) / (2 * p.side || 1), (el.h * 0.8) / (p.side + p.bottom || 1));
+  return { x: el.x + p.side * k, y: el.y + p.side * k, w: el.w - 2 * p.side * k, h: el.h - (p.side + p.bottom) * k };
+}
+
+export function effectiveDpi(asset: { width: number; height: number }, el: Framed & { crop: Crop }) {
+  const r = pictureRect(el);
+  return (cropRect(asset, r, el.crop).w * asset.width) / (r.w / MM_PER_INCH);
 }
 
 /** Lage eines Gesichts auf der Seite (ungedrehter Rahmen), null wenn außerhalb des Ausschnitts */
 export function faceOnPage(face: Face, asset: Asset, el: PhotoElement): Rect | null {
-  const c = cropRect(asset, el, el.crop);
-  const r = { x: el.x + ((face.x - c.x) / c.w) * el.w, y: el.y + ((face.y - c.y) / c.h) * el.h, w: (face.w / c.w) * el.w, h: (face.h / c.h) * el.h };
-  if (!overlaps(r, el)) return null;
+  const p = pictureRect(el);
+  const c = cropRect(asset, p, el.crop);
+  const r = { x: p.x + ((face.x - c.x) / c.w) * p.w, y: p.y + ((face.y - c.y) / c.h) * p.h, w: (face.w / c.w) * p.w, h: (face.h / c.h) * p.h };
+  if (!overlaps(r, p)) return null;
   if (!el.rotation) return r;
   // Mittelpunkt um die Rahmenmitte mitdrehen
   const a = (el.rotation * Math.PI) / 180;
@@ -79,6 +91,7 @@ export function faceOnPage(face: Face, asset: Asset, el: PhotoElement): Rect | n
   return bounds({ x: cx - r.w / 2, y: cy - r.h / 2, w: r.w, h: r.h, rotation: el.rotation });
 }
 
+const scalePt = (pt: number, k: number) => Math.min(400, Math.max(4, Math.round(pt * k * 10) / 10));
 /** Passt Seiten an ein neues Format an: Lage und Größe skalieren gleichmäßig, Inhalte bleiben mittig. */
 export function rescalePage(page: Page, from: PrintSettings, to: PrintSettings): Page {
   if (from.width === to.width && from.height === to.height && from.bleed === to.bleed) return page;
@@ -89,8 +102,33 @@ export function rescalePage(page: Page, from: PrintSettings, to: PrintSettings):
     const touchesAll = el.type === "photo" && !el.rotation && contains(el, { x: 0, y: 0, w: from.width, h: from.height });
     if (touchesAll) return { ...el, ...bleedRect(to) };
     const next = { ...el, x: el.x * k + dx, y: el.y * k + dy, w: Math.max(1, el.w * k), h: Math.max(1, el.h * k) };
-    if (next.type === "text") next.sizePt = Math.max(4, Math.round(next.sizePt * k * 10) / 10);
+    if (next.type === "text") next.sizePt = scalePt(next.sizePt, k);
+    if (next.type === "shape") { next.strokeWidth = Math.min(50, next.strokeWidth * k); next.radius = Math.min(500, next.radius * k); }
+    if (next.type === "photo" && next.polaroid) next.polaroid = { ...next.polaroid, side: Math.min(50, next.polaroid.side * k), bottom: Math.min(100, next.polaroid.bottom * k) };
+    if (next.type === "photo" && next.caption) next.caption = { ...next.caption, sizePt: scalePt(next.caption.sizePt, k) };
     return next;
   };
   return { ...page, elements: page.elements.map(scale) };
 }
+
+/** Die Schriftgrößen des Stils wachsen mit dem Format, sonst passten neue Texte nicht zu den vorhandenen. */
+export function rescaleStyle(style: BookStyle, from: PrintSettings, to: PrintSettings): BookStyle {
+  const k = Math.min(to.width / from.width, to.height / from.height);
+  if (k === 1) return style;
+  return { ...style, roles: Object.fromEntries(Object.entries(style.roles).map(([r, v]) => [r, { ...v, sizePt: scalePt(v.sizePt, k) }])) as BookStyle["roles"] };
+}
+
+/** Was von der Gegenseite über den Falz hereinragt; Seite 1 und eine einzelne letzte Seite haben keine. */
+export type Guests = { dx: number; below: Element[]; above: Element[] };
+export function facingIndex(count: number, index: number): number | null {
+  const i = pageSide(index) === "left" ? index + 1 : index - 1;
+  return i < 1 || i >= count ? null : i;
+}
+export function guestsOf(pages: Page[], index: number, width: number): Guests | null {
+  const i = facingIndex(pages.length, index);
+  return i === null ? null : guestsFrom(pages[i], pageSide(index), width);
+}
+export const guestsFrom = (facing: Page, side: Side, width: number): Guests => ({
+  dx: side === "left" ? width : -width,
+  below: facing.elements.filter((e) => e.across === "below"), above: facing.elements.filter((e) => e.across === "above"),
+});

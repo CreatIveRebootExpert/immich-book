@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { STYLES } from "../design/styles";
 import { bleedRect, contains, distance, faceOnPage, gutterRect, overlaps, pageSide, safeRect } from "../book/geometry";
 import { DEFAULT_PRINT, FORMATS, newBook } from "../book/presets";
 import { pageSchema } from "../book/schema";
@@ -48,16 +49,16 @@ describe("Automatik", () => {
   });
   it("verwendet jedes Foto höchstens einmal und lässt gesperrte Seiten in Ruhe", () => {
     const book = newBook(DEFAULT_PRINT, 12, makeId);
-    const first = autoLayout({ pages: book.pages, photos: range(40), print: DEFAULT_PRINT, title: "Test", makeId });
+    const first = autoLayout({ pages: book.pages, photos: range(40), print: DEFAULT_PRINT, style: STYLES[0].value, title: "Test", makeId });
     const pages = first.pages.map((p, i) => ({ ...p, locked: i === 3 }));
-    const again = autoLayout({ pages, photos: range(40), print: DEFAULT_PRINT, title: "Test", makeId });
+    const again = autoLayout({ pages, photos: range(40), print: DEFAULT_PRINT, style: STYLES[0].value, title: "Test", makeId });
     expect(again.pages[3]).toBe(pages[3]);
     const used = again.pages.flatMap((p) => p.elements.flatMap((e) => (e.type === "photo" ? [e.assetId] : [])));
     expect(new Set(used).size).toBe(used.length);
     expect(used.length + again.omitted).toBe(40);
   });
   it("dünnt gleichmäßig aus, wenn der Platz nicht reicht", () => {
-    const r = autoLayout({ pages: newBook(DEFAULT_PRINT, 4, makeId).pages, photos: range(100), print: DEFAULT_PRINT, title: "T", makeId });
+    const r = autoLayout({ pages: newBook(DEFAULT_PRINT, 4, makeId).pages, photos: range(100), print: DEFAULT_PRINT, style: STYLES[0].value, title: "T", makeId });
     expect(r.omitted).toBe(100 - 1 - 27);
   });
   it("behält aus einer Duplikatgruppe den Favoriten", () => {

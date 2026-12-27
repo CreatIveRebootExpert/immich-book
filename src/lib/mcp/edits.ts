@@ -1,10 +1,15 @@
 import { z } from "zod";
 import { emptyPage, BACKGROUNDS } from "../book/presets";
-import { pageSide, rescalePage } from "../book/geometry";
-import { backgroundSchema, bookSchema, color, cropSchema, elementSchema, NO_EFFECTS, pageSchema, printSchema } from "../book/schema";
-import type { Asset, Background, Book, Element, PhotoElement, TextElement } from "../book/types";
-import { DEFAULT_FONT } from "../fonts/catalog";
-import { mainFont, readable } from "../ai/plan";
+import { pageSide, pictureRect, rescalePage, rescaleStyle } from "../book/geometry";
+import { ACROSS, backgroundSchema, bookSchema, captionSchema, color, cropSchema, elementSchema, NO_EFFECTS, pageSchema, PHOTO_DEFAULTS, POLAROID, polaroidSchema, printSchema, SHAPES, styleSchema, TEXT_DEFAULTS, TEXT_ROLES } from "../book/schema";
+import type { Asset, Background, Book, BookStyle, Element, PhotoElement } from "../book/types";
+import { captionStyle, restyle, roleProps, styleTexts } from "../design/apply";
+import { designById, designPages, placeDesign } from "../design/layouts";
+import { ORNAMENTS } from "../design/ornaments";
+import { sizedStyle, styleById, STYLES } from "../design/styles";
+import { svgToArt } from "../design/svg";
+import type { GetMetrics } from "../render/text";
+import { mainFont, readable, templateFont } from "../ai/plan";
 import { applyTemplate, autoLayout, rankTemplates, smartCrop } from "../layout/solver";
 import { MAX_PHOTOS, templateById } from "../layout/templates";
 
@@ -71,7 +76,7 @@ export function fillPages(book: Book, list: z.infer<typeof fillInput>[], asset: 
       if (template.photos !== photos.length) fail(`Seite ${want.page}: Die Vorlage „${template.id}“ braucht ${template.photos} Fotos, angegeben sind ${photos.length}.`);
       for (const role of ["title", "caption"] as const)
         if (content[role] && !template.texts.includes(role)) fail(`Seite ${want.page}: ${want.template ? `Die Vorlage „${template.id}“ hat` : `Für ${photos.length} Fotos mit diesen Texten gibt es`} keinen Platz für ${role}. Wähle eine passende Vorlage oder setze den Text mit edit_elements.`);
-      elements = applyTemplate({ template, photos, print: book.print, side, makeId, ...content, font: want.font ?? mainFont(book), textColor: readable(background) }).elements;
+      elements = styleTexts(applyTemplate({ template, photos, print: book.print, side, makeId, ...content }).elements, book.style, background, want.font ?? templateFont(book));
     }
     pages[want.page - 1] = { ...page, background, elements };
   }
@@ -83,48 +88,73 @@ export function arrange(book: Book, photos: Asset[], title: string, makeId: () =
   if (range && (range.from > range.to || range.to > book.pages.length)) fail(`Der Bereich ${range.from} bis ${range.to} passt nicht zu ${book.pages.length} Seiten.`);
   const inside = (i: number) => !range || (i >= range.from - 1 && i <= range.to - 1);
   if (!book.pages.some((p, i) => inside(i) && !p.locked)) fail("Alle diese Seiten sind gesperrt.");
-  const r = autoLayout({ pages: book.pages.map((p, i) => (inside(i) ? p : { ...p, locked: true })), photos, print: book.print, title, makeId });
+  const r = autoLayout({ pages: book.pages.map((p, i) => (inside(i) ? p : { ...p, locked: true })), photos, print: book.print, style: book.style, title, makeId });
   return { book: { ...book, pages: r.pages.map((p, i) => ({ ...p, locked: book.pages[i].locked })) }, omitted: r.omitted };
 }
 
 const unit = z.number().min(0).max(1);
 const signed = z.number().min(-1).max(1);
 // Bewusst ohne Vorgabewerte: Was fehlt, bleibt beim Ändern unverändert.
-const shared = { x: z.number(), y: z.number(), w: z.number(), h: z.number(), rotation: z.number().min(-360).max(360), opacity: unit };
+const shared = { x: z.number(), y: z.number(), w: z.number(), h: z.number(), rotation: z.number().min(-360).max(360), opacity: unit, across: z.enum(ACROSS).describe("Läuft das Element über den Falz auf der Gegenseite weiter? below: dort hinter deren Inhalt, above: davor, no: am Falz abgeschnitten") };
 const photoOnly = {
   photo: z.string().nullable().describe("Foto-Kennung, null für einen leeren Rahmen"),
   crop: cropSchema.describe("cx/cy: Mitte des Ausschnitts als Anteil des Bildes, zoom ab 1. Ohne Angabe richtet die App ihn an Gesichtern aus."),
   effects: z.object({ blur: unit, sharpen: unit, outline: unit, outlineOnly: z.boolean(), grayscale: unit, sepia: unit, brightness: signed, contrast: signed, saturation: signed }).partial().strict(),
   radius: z.number().min(0).max(500), border: z.object({ width: z.number().min(0).max(50), color }),
+  polaroid: polaroidSchema.partial().strict().nullable().describe("Sofortbild: Papierrand an drei Seiten (side) und breiter Streifen unten (bottom), beides in mm innerhalb des Rahmens. {} für übliche Maße, null ohne"),
+  caption: captionSchema.partial().strict().nullable().describe("Bildunterschrift auf dem Papierstreifen eines Sofortbilds; Schrift und Farbe kommen ohne Angabe aus dem Buchstil"),
+  shadow: unit.describe("Schattenwurf, dezent ist 0.4"),
 };
 const textOnly = {
   text: z.string().max(5000), font: z.string().max(80), bold: z.boolean(), italic: z.boolean(), sizePt: z.number().min(4).max(400), color,
   align: z.enum(["left", "center", "right"]), valign: z.enum(["top", "middle", "bottom"]), lineHeight: z.number().min(0.7).max(4), letterSpacing: z.number().min(-0.2).max(2),
+  role: z.enum(TEXT_ROLES).nullable().describe("Rolle im Buchstil; setzt Schrift, Größe, Farbe und Abstände, die übrigen Angaben gehen vor"), hyphenate: z.boolean().describe("deutsche Silbentrennung"), paragraphSpacing: z.number().min(0).max(5).describe("Absatzabstand in Zeilenhöhen"),
 };
-const fields = z.object({ ...shared, ...photoOnly, ...textOnly, layer: z.enum(["front", "back"]).describe("ganz nach vorn oder hinten") }).partial().strict();
+const shapeOnly = {
+  shape: z.enum(SHAPES).describe("line läuft waagerecht durch die Mitte des Rahmens; Rahmenhöhe 2 mm genügt"), fill: color.nullable(), stroke: color, strokeWidth: z.number().min(0).max(50).describe("mm"), dashed: z.boolean(), radius: z.number().min(0).max(500),
+};
+const ornamentOnly = {
+  ornament: z.string().max(40).describe("Kennung aus list_design_options"), svg: z.string().max(60_000).describe("eigene Grafik als SVG-Quelltext statt eines Ornaments aus dem Katalog; übernommen werden nur die Umrisse in einer Farbe"), color, flip: z.boolean().describe("gespiegelt"),
+};
+const ONLY = { photo: photoOnly, text: textOnly, shape: shapeOnly, ornament: ornamentOnly };
+const NAMES = { photo: "Foto", text: "Text", shape: "Form", ornament: "Ornament" };
+const own = { ...photoOnly, ...textOnly, ...shapeOnly, ...ornamentOnly };
+const fields = z.object({ ...shared, ...own, layer: z.enum(["front", "back"]).describe("ganz nach vorn oder hinten") }).partial().strict();
 type Fields = z.infer<typeof fields>;
 export const editInput = {
   change: z.array(z.object({ page: pageNumber, id: z.string(), set: fields }).strict()).max(200).default([]).describe("Nur die genannten Eigenschaften ändern sich. Maße in mm ab der linken oberen Ecke der Seite."),
-  add: z.array(z.object({ page: pageNumber, type: z.enum(["photo", "text"]), ...shared, rotation: shared.rotation.optional(), opacity: shared.opacity.optional(), ...fields.pick({ ...mapTrue(photoOnly), ...mapTrue(textOnly) }).shape }).strict()).max(100).default([]),
+  add: z.array(z.object({ page: pageNumber, type: z.enum(["photo", "text", "shape", "ornament"]), ...shared, rotation: shared.rotation.optional(), opacity: shared.opacity.optional(), across: shared.across.optional(), ...fields.pick(mapTrue(own)).shape }).strict()).max(100).default([]),
   remove: z.array(z.object({ page: pageNumber, id: z.string() }).strict()).max(200).default([]),
 };
 function mapTrue<T extends object>(o: T) { return Object.fromEntries(Object.keys(o).map((k) => [k, true])) as { [K in keyof T]: true }; }
 
 function wrongFields(set: object, type: Element["type"]) {
-  const alien = Object.keys(set).filter((k) => k in (type === "photo" ? textOnly : photoOnly));
-  if (alien.length) fail(`${alien.join(", ")} gibt es nur bei ${type === "photo" ? "Texten" : "Fotos"}.`);
+  const alien = Object.keys(set).filter((k) => k in own && !(k in ONLY[type]));
+  if (alien.length) fail(`${alien.join(", ")} gibt es beim Typ „${NAMES[type]}“ nicht.`);
 }
 
-function patch(el: Element, set: Fields, asset: (key: string) => Asset, assets: Record<string, Asset>): Element {
-  const { layer, photo, crop, effects, ...rest } = set;
+function patch(el: Element, set: Fields, asset: (key: string) => Asset, book: Book): Element {
+  const { layer, photo, crop, effects, polaroid, caption, role, svg, ...rest } = set;
   void layer;
-  if (el.type === "text") return { ...el, ...rest } as TextElement;
+  if (el.type === "text") return { ...el, ...(role ? roleProps(book.style, role) : {}), ...(role === undefined ? {} : { role }), ...rest } as Element;
+  if (el.type === "ornament") {
+    if (rest.ornament && !ORNAMENTS[rest.ornament]) fail(`Das Ornament „${rest.ornament}“ gibt es nicht. list_design_options nennt alle.`);
+    if (svg === undefined) return { ...el, ...rest, ...(rest.ornament ? { art: null } : {}) } as Element;
+    try {
+      return { ...el, ...rest, ornament: "own", art: svgToArt(svg) } as Element;
+    } catch (e) { return fail((e as Error).message); }
+  }
+  if (el.type === "shape") return { ...el, ...rest } as Element;
   const next = { ...el, ...rest, effects: { ...el.effects, ...effects } } as PhotoElement;
+  if (polaroid !== undefined) next.polaroid = polaroid && { ...POLAROID, side: Math.round(next.w * 5) / 100, bottom: Math.round(next.w * 20) / 100, ...el.polaroid, ...polaroid };
+  if (caption !== undefined) next.caption = caption && { text: "", ...captionStyle(book.style), ...el.caption, ...caption };
+  if (caption?.text && !next.polaroid) fail("Eine Bildunterschrift (caption) braucht den Sofortbild-Rahmen (polaroid). Sonst nimm ein Textelement.");
   if (photo !== undefined) next.assetId = photo === null ? null : asset(photo).id;
-  const a = next.assetId ? (photo ? asset(photo) : assets[next.assetId]) : undefined;
+  const a = next.assetId ? (photo ? asset(photo) : book.assets[next.assetId]) : undefined;
+  const now = pictureRect(next), was = pictureRect(el);
   // Neues Foto oder neues Seitenverhältnis: Der alte Ausschnitt passt nicht mehr.
   if (crop) next.crop = crop;
-  else if (a && (photo !== undefined || Math.abs(next.w / next.h - el.w / el.h) > 0.001)) next.crop = smartCrop(a, next);
+  else if (a && (photo !== undefined || Math.abs(now.w / now.h - was.w / was.h) > 0.001)) next.crop = smartCrop(a, now);
   return next;
 }
 
@@ -141,7 +171,7 @@ export function editElements(book: Book, o: z.infer<z.ZodObject<typeof editInput
     const { elements, at } = locate(page, id);
     wrongFields(set, elements[at].type);
     const [el] = elements.splice(at, 1);
-    elements.splice(set.layer === "front" ? elements.length : set.layer === "back" ? 0 : at, 0, patch(el, set, asset, book.assets));
+    elements.splice(set.layer === "front" ? elements.length : set.layer === "back" ? 0 : at, 0, patch(el, set, asset, book));
     put(page, elements);
   }
   for (const { page, id } of o.remove) {
@@ -152,11 +182,19 @@ export function editElements(book: Book, o: z.infer<z.ZodObject<typeof editInput
   for (const { page, type, ...set } of o.add) {
     wrongFields(set, type);
     const target = pageAt(book, page);
-    const base = { id: makeId(), x: set.x, y: set.y, w: set.w, h: set.h, rotation: 0, opacity: 1 };
-    const blank: Element = type === "photo"
-      ? { ...base, type, assetId: null, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: { ...NO_EFFECTS }, radius: 0, border: { width: 0, color: "#ffffff" } }
-      : { ...base, type, text: "", font: book.pages.some((p) => p.elements.some((e) => e.type === "text")) ? mainFont(book) : DEFAULT_FONT, bold: false, italic: false, sizePt: 14, color: readable(target.background), align: "left", valign: "top", lineHeight: 1.3, letterSpacing: 0 };
-    put(page, [...pages[page - 1].elements, elementSchema.parse(patch(blank, set, asset, book.assets))]);
+    if (type === "shape" && !set.shape) fail("Bei einer Form fehlt die Angabe shape.");
+    if (type === "ornament" && !set.ornament && !set.svg) fail("Bei einem Ornament fehlt die Angabe ornament oder svg.");
+    const { colors, ornament } = book.style;
+    const base = { id: makeId(), x: set.x, y: set.y, w: set.w, h: set.h, rotation: 0, opacity: 1, across: "no" as const };
+    const blank = (): Element => {
+      switch (type) {
+        case "photo": return { ...PHOTO_DEFAULTS, ...base, type, border: { ...PHOTO_DEFAULTS.border }, assetId: null, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: { ...NO_EFFECTS } };
+        case "text": return { ...TEXT_DEFAULTS, ...base, type, text: "", font: mainFont(book), sizePt: 14, color: readable(target.background) };
+        case "shape": return { ...base, type, shape: "rect", fill: null, stroke: colors.accent, strokeWidth: 0.3, dashed: false, radius: 0 };
+        case "ornament": return { ...base, type, ornament, art: null, color: colors.ornament, flip: false };
+      }
+    };
+    put(page, [...pages[page - 1].elements, elementSchema.parse(patch(blank(), set, asset, book))]);
   }
   return { ...book, pages };
 }
@@ -204,5 +242,54 @@ export function setPrint(book: Book, settings: z.infer<typeof printInput>, makeI
   const print = printSchema.parse({ ...book.print, ...settings });
   const pages = book.pages.map((p) => rescalePage(p, book.print, print));
   while (pages.length % print.pageMultiple) pages.push(emptyPage(makeId()));
-  return { ...book, print, pages };
+  return { ...book, print, pages, style: rescaleStyle(book.style, book.print, print) };
 }
+
+export const designInput = z.object({
+  page: pageNumber.describe("bei Doppelseiten eine der beiden Seiten"),
+  design: z.string().describe("Kennung einer Gestaltung aus list_design_options"),
+  photos: z.array(z.string()).max(MAX_PHOTOS).describe("Foto-Kennungen in der Reihenfolge der Gestaltung, das große Foto zuerst"),
+  texts: z.object({ overline: z.string().max(200), title: z.string().max(200), subtitle: z.string().max(400), body: z.string().max(4000), caption: z.string().max(300) }).partial().strict().default({}).describe("Texte je Rolle; weggelassene Rollen bleiben leer"),
+}).strict();
+export function applyDesigns(book: Book, list: z.infer<typeof designInput>[], asset: (key: string) => Asset, makeId: () => string, metrics: GetMetrics): { book: Book; tight: { seite: number; text: string }[] } {
+  let pages = book.pages;
+  const done = new Set<number>();
+  const tight: { seite: number; text: string }[] = [];
+  for (const want of list) {
+    const design = designById(want.design) ?? fail(`Die Gestaltung „${want.design}“ gibt es nicht. list_design_options nennt alle.`);
+    pageAt(book, want.page);
+    if (want.photos.length > design.photos) fail(`Seite ${want.page}: Die Gestaltung „${design.id}“ fasst ${design.photos} Fotos, angegeben sind ${want.photos.length}.`);
+    const alien = Object.entries(want.texts).filter(([k, v]) => v?.trim() && !design.texts.some((t) => t === k)).map(([k]) => k);
+    if (alien.length) fail(`Seite ${want.page}: Die Gestaltung „${design.id}“ hat keinen Platz für ${alien.join(", ")}.`);
+    const at = designPages(design, pages.length, want.page - 1) ?? fail(`Seite ${want.page} gehört zu keiner Doppelseite, „${design.id}“ braucht eine.`);
+    for (const i of at) {
+      pageAt(book, i + 1);
+      if (done.has(i)) fail(`Seite ${i + 1} kommt mehrfach vor.`);
+      done.add(i);
+    }
+    const r = placeDesign({ ...book, pages }, want.page - 1, { design, photos: want.photos.map(asset), texts: want.texts, makeId, metrics });
+    pages = r.pages;
+    tight.push(...r.tight.map((text) => ({ seite: want.page, text })));
+  }
+  return { book: { ...book, pages }, tight };
+}
+
+const role = styleSchema.shape.roles.shape.body;
+export const styleInput = {
+  style: z.string().max(40).optional().describe("Kennung eines Buchstils aus list_design_options; ohne Angabe bleibt der jetzige Grundstil"),
+  colors: styleSchema.shape.colors.partial().strict().optional().describe("abweichende Farben"),
+  ornament: z.string().max(40).optional().describe("Leitmotiv für Gestaltungen"),
+  roles: z.object({ overline: role.partial().strict(), title: role.partial().strict(), subtitle: role.partial().strict(), body: role.partial().strict(), caption: role.partial().strict() }).partial().strict().optional().describe("Abweichungen je Textrolle; color nennt eine Farbe der Palette"),
+};
+/** Der künftige Stil des Buchs; Größen folgen dem Buchformat. */
+export function nextStyle(book: Book, o: z.infer<z.ZodObject<typeof styleInput>>): BookStyle {
+  const preset = o.style === undefined ? null : (styleById(o.style)?.value ?? fail(`Den Buchstil „${o.style}“ gibt es nicht. Vorhanden: ${STYLES.map((s) => s.value.id).join(", ")}.`));
+  if (o.ornament && !ORNAMENTS[o.ornament]) fail(`Das Ornament „${o.ornament}“ gibt es nicht. list_design_options nennt alle.`);
+  const base = preset ? sizedStyle(preset, book.print) : book.style;
+  const own = o.colors || o.ornament || o.roles;
+  return styleSchema.parse({
+    id: own ? "eigen" : base.id, ornament: o.ornament ?? base.ornament, colors: { ...base.colors, ...o.colors },
+    roles: Object.fromEntries(TEXT_ROLES.map((r) => [r, { ...base.roles[r], ...o.roles?.[r] }])),
+  });
+}
+export const setStyle = (book: Book, style: BookStyle, metrics: GetMetrics): Book => ({ ...book, style, pages: restyle(book.pages, book.style, style, metrics) });

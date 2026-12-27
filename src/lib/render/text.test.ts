@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { TEXT_DEFAULTS } from "../book/schema";
 import type { TextElement } from "../book/types";
 import { fontFiles, FONTS } from "../fonts/catalog";
 import { metricsFrom } from "../fonts/metrics";
@@ -7,7 +8,7 @@ import { h, toSvgString } from "./nodes";
 import { layoutText } from "./text";
 
 const load = (family: string) => metricsFrom(fontFiles(family, false, false)!.map((f) => readFileSync(`public${f.path}`)));
-const el = (o: Partial<TextElement>): TextElement => ({ id: "t", type: "text", x: 0, y: 0, w: 60, h: 40, rotation: 0, opacity: 1, text: "", font: "Lora", bold: false, italic: false, sizePt: 12, color: "#000000", align: "left", valign: "top", lineHeight: 1.3, letterSpacing: 0, ...o });
+const el = (o: Partial<TextElement>): TextElement => ({ ...TEXT_DEFAULTS, id: "t", type: "text", x: 0, y: 0, w: 60, h: 40, text: "", font: "Lora", sizePt: 12, color: "#000000", ...o });
 
 describe("Schriften", () => {
   it("bringt mindestens 15 Schriften mit Umlauten, ß und Akzenten mit", () => {

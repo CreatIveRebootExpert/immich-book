@@ -1,6 +1,8 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { textsOf } from "../book/parts";
+import type { Page } from "../book/types";
 import { db } from "../db";
 import { dataPath } from "../files";
 import type { GetMetrics, Metrics } from "../render/text";
@@ -28,5 +30,4 @@ export async function loadFonts(userId: string, wanted: { font: string; bold: bo
   }
   return { files, metrics: (f, b, i) => { const face = resolveFace(f, b, i); return map.get(faceKey(f, face?.bold ?? false, face?.italic ?? false)) ?? null; } };
 }
-export const usedFonts = (book: { pages: { elements: { type: string }[] }[] }) =>
-  book.pages.flatMap((p) => p.elements.filter((e) => e.type === "text")) as unknown as { font: string; bold: boolean; italic: boolean }[];
+export const usedFonts = (book: { pages: Pick<Page, "elements">[] }) => book.pages.flatMap((p) => p.elements.flatMap(textsOf));

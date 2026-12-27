@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { bounds, cropRect, effectiveDpi, mmToPt, rescalePage, safeRect, spreads } from "./geometry";
 import { DEFAULT_PRINT, WHITE } from "./presets";
-import { NO_EFFECTS, printSchema } from "./schema";
+import { NO_EFFECTS, PHOTO_DEFAULTS, printSchema } from "./schema";
 import type { Element } from "./types";
 
-const photo = (o: object): Element => ({ id: "a", type: "photo", x: 0, y: 0, w: 10, h: 10, rotation: 0, opacity: 1, assetId: null, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: NO_EFFECTS, radius: 0, border: { width: 0, color: "#ffffff" }, ...o });
+const photo = (o: object): Element => ({ ...PHOTO_DEFAULTS, id: "a", type: "photo", x: 0, y: 0, w: 10, h: 10, assetId: null, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: NO_EFFECTS, ...o });
 
 describe("Geometrie", () => {
   it("rechnet Einheiten um", () => expect(mmToPt(25.4)).toBeCloseTo(72, 10));
@@ -22,7 +22,7 @@ describe("Geometrie", () => {
     const c = cropRect(a, { w: 50, h: 50 }, { cx: 0, cy: 0.5, zoom: 1 });
     expect(c).toEqual({ x: 0, y: 0, w: 2 / 3, h: 1 });
     expect((c.w * a.width) / (c.h * a.height)).toBeCloseTo(1);
-    expect(effectiveDpi(a, { w: 50.8, h: 50.8, crop: { cx: 0.5, cy: 0.5, zoom: 2 } })).toBeCloseTo(1000);
+    expect(effectiveDpi(a, { x: 0, y: 0, w: 50.8, h: 50.8, crop: { cx: 0.5, cy: 0.5, zoom: 2 } })).toBeCloseTo(1000);
   });
   it("erhält beim Formatwechsel Inhalte und randlose Fotos", () => {
     const to = { ...DEFAULT_PRINT, width: 420, height: 420 };

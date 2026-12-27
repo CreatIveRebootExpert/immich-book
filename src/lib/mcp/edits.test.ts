@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_PRINT, newBook } from "../book/presets";
 import type { Asset, Book } from "../book/types";
 import { preflight } from "../export/preflight";
-import { arrange, changePages, editElements, fillPages, finish, setBackground, setPrint } from "./edits";
+import { sizedStyle, styleById } from "../design/styles";
+import { applyDesigns, arrange, changePages, editElements, nextStyle, setStyle, fillPages, finish, setBackground, setPrint } from "./edits";
 
 let n = 0;
 const makeId = () => `id${n++}`;
@@ -47,6 +48,33 @@ describe("Werkzeuge für Agenten", () => {
     const [p, t] = base.pages[0].elements;
     const next = editElements(base, { add: [], remove: [{ page: 1, id: t.id }], change: [{ page: 1, id: p.id, set: { effects: { blur: 0.4 } } }] }, asset, makeId);
     expect(next.pages[0].elements).toEqual([{ ...p, effects: { ...(p as { effects: object }).effects, blur: 0.4 } }]);
-    expect(() => editElements(base, { add: [], remove: [], change: [{ page: 1, id: t.id, set: { radius: 3 } }] }, asset, makeId)).toThrow("nur bei Fotos");
+    expect(() => editElements(base, { add: [], remove: [], change: [{ page: 1, id: t.id, set: { radius: 3 } }] }, asset, makeId)).toThrow("gibt es beim Typ");
+  });
+  it("baut Gestaltungen, prüft Plätze und Texte und lässt gesperrte Seiten in Ruhe", () => {
+    const metrics = () => null;
+    const before = make();
+    const styled = setStyle(before, nextStyle(before, { style: "inselzeit" }), metrics);
+    expect(styled.pages.every((p) => p.background.type === "color" && p.background.color === styled.style.colors.paper)).toBe(true);
+    const { book } = applyDesigns(styled, [{ page: 3, design: "opening", photos: ["1", "2"], texts: { title: "Ankommen", body: "Text" } }], asset, makeId, metrics);
+    expect(book.pages[1].elements.some((e) => e.type === "ornament" && e.across === "below")).toBe(true);
+    expect(book.pages[2].elements.flatMap((e) => (e.type === "photo" ? [e.assetId] : []))).toEqual([photos[1].id, photos[2].id]);
+    const go = (o: object) => () => applyDesigns(styled, [{ page: 3, design: "opening", photos: [], texts: {}, ...o }], asset, makeId, metrics);
+    expect(go({ photos: ["1", "2", "3"] })).toThrow("fasst 2 Fotos");
+    expect(go({ page: 1 })).toThrow("keiner Doppelseite");
+    expect(go({ design: "quote", texts: { body: "x" } })).toThrow("keinen Platz für body");
+    expect(go({ design: "nix" })).toThrow("gibt es nicht");
+    styled.pages[1].locked = true;
+    expect(() => finish(styled, applyDesigns(styled, [{ page: 3, design: "opening", photos: [], texts: {} }], asset, makeId, metrics).book)).toThrow("gesperrt");
+  });
+  it("legt Sofortbilder, Formen und Ornamente an und lehnt fremde Felder ab", () => {
+    const add = (o: object) => editElements(make(), { change: [], remove: [], add: [{ page: 1, x: 20, y: 20, w: 60, h: 75, ...o } as never] }, asset, makeId).pages[0].elements[0];
+    expect(add({ type: "photo", photo: "1", polaroid: {}, caption: { text: "Hallo" } })).toMatchObject({ polaroid: { side: 3, bottom: 12 }, caption: { text: "Hallo", font: expect.any(String) } });
+    expect(add({ type: "shape", shape: "line" })).toMatchObject({ shape: "line", fill: null });
+    expect(add({ type: "ornament", svg: '<svg viewBox="0 0 10 10"><path d="M0 0h10v10z"/></svg>' })).toMatchObject({ ornament: "own", art: { w: 10 } });
+    expect(() => add({ type: "shape", shape: "rect", text: "x" })).toThrow("gibt es beim Typ");
+    expect(() => add({ type: "photo", photo: "1", caption: { text: "x" } })).toThrow("Sofortbild");
+    expect(() => add({ type: "ornament", ornament: "nix" })).toThrow("gibt es nicht");
+    expect(() => add({ type: "ornament", svg: "kein svg" })).toThrow("keine SVG-Datei");
+    expect(sizedStyle(styleById("inselzeit")!.value, { width: 105, height: 105 }).roles.title.sizePt).toBeLessThan(styleById("inselzeit")!.value.roles.title.sizePt);
   });
 });

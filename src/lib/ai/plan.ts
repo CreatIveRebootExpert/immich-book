@@ -1,7 +1,8 @@
 import { BACKGROUNDS } from "../book/presets";
 import { pageSide, safeRect } from "../book/geometry";
-import type { Asset, Background, Book, Page, TextElement } from "../book/types";
-import { DEFAULT_FONT } from "../fonts/catalog";
+import type { Asset, Book, Page, TextElement } from "../book/types";
+import { styleTexts } from "../design/apply";
+export { readable } from "../design/color";
 import { applyTemplate, autoLayout, rankTemplates } from "../layout/solver";
 import { MAX_PHOTOS, templateById, TEMPLATES } from "../layout/templates";
 import { layoutText, type GetMetrics } from "../render/text";
@@ -69,17 +70,14 @@ export function split(photos: Asset[], slots: number[], size: number): Part[] {
   return parts;
 }
 
-const luminance = (hex: string) => [1, 3, 5].reduce((s, at, i) => s + (parseInt(hex.slice(at, at + 2), 16) / 255) ** 2.2 * [0.2126, 0.7152, 0.0722][i], 0);
-/** Schwarz oder Weiß, je nachdem, was sich vom Hintergrund besser abhebt */
-export function readable(bg: Background): string {
-  const list = bg.type === "color" ? [bg.color] : bg.type === "gradient" ? [bg.from, bg.to] : bg.type === "pattern" ? [bg.bg] : [bg.tint];
-  return list.reduce((s, c) => s + luminance(c), 0) / list.length > 0.2 ? "#000000" : "#ffffff";
-}
 export function mainFont(book: Book): string {
   const count = new Map<string, number>();
   for (const p of book.pages) for (const e of p.elements) if (e.type === "text") count.set(e.font, (count.get(e.font) ?? 0) + 1);
-  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? DEFAULT_FONT;
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? book.style.roles.body.font;
 }
+
+/** Solange kein Buchstil gewählt ist, folgt neuer Text der Schrift, die im Buch schon vorherrscht. */
+export const templateFont = (book: Book) => (book.style.id === "schlicht" ? mainFont(book) : undefined);
 
 export type Built = { pages: Map<number, Page>; unused: Asset[]; lostTexts: number };
 /**
@@ -90,7 +88,6 @@ export function buildPages(plan: Plan, part: Part, book: Book, makeId: () => str
   const byAlias = new Map(part.photos.map((p, i) => [`f${i + 1}`, p]));
   const used = new Set<string>();
   const pages = new Map<number, Page>();
-  const font = mainFont(book);
   let lostTexts = 0;
   const free = [...part.slots];
   for (const want of plan.pages) {
@@ -111,7 +108,7 @@ export function buildPages(plan: Plan, part: Part, book: Book, makeId: () => str
     if (title && !template.texts.includes("title")) lostTexts++;
     if (caption && !template.texts.includes("caption")) lostTexts++;
     const background = BACKGROUNDS.find((b) => b.id === want.background)?.value ?? book.pages[index].background;
-    pages.set(index, { ...book.pages[index], background, elements: applyTemplate({ template, photos, print: book.print, side, makeId, ...content, font, textColor: readable(background) }).elements });
+    pages.set(index, { ...book.pages[index], background, elements: styleTexts(applyTemplate({ template, photos, print: book.print, side, makeId, ...content }).elements, book.style, background, templateFont(book)) });
   }
   return { pages, unused: part.photos.filter((p) => !used.has(p.id)), lostTexts };
 }
@@ -121,7 +118,7 @@ export function fillGaps(book: Book, built: Map<number, Page>, slots: number[], 
   const gaps = slots.filter((i) => !built.has(i));
   if (!gaps.length) return { pages: built, filled: 0 };
   const canvas = book.pages.map((p, i) => ({ ...(built.get(i) ?? p), locked: !gaps.includes(i) }));
-  const r = autoLayout({ pages: canvas, photos: unused, print: book.print, title, makeId });
+  const r = autoLayout({ pages: canvas, photos: unused, print: book.print, style: book.style, title, makeId });
   const pages = new Map(built);
   for (const i of gaps) pages.set(i, { ...r.pages[i], locked: book.pages[i].locked });
   return { pages, filled: gaps.length };

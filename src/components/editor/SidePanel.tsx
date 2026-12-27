@@ -14,21 +14,23 @@ import { applyTemplateToPage, placePhoto, setBackground } from "./actions";
 import { DRAG_TYPE } from "./Canvas";
 import { PhotoDialog } from "./PhotoDialog";
 import { rememberAsset, selected, useEditor } from "./store";
+import { DesignPanel, DesignList } from "./DesignPanel";
 import { Color, Slider } from "./ui";
 
-const TABS = ["Fotos", "Vorlagen", "Hintergrund"] as const;
+const TABS = ["Fotos", "Vorlagen", "Hintergrund", "Gestaltung"] as const;
 
 export function SidePanel({ loading, error }: { loading: boolean; error: string }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Fotos");
   return (
     <aside className="flex w-72 shrink-0 flex-col border-r border-line bg-panel" aria-label="Material">
       <div role="tablist" className="flex border-b border-line">
-        {TABS.map((t) => <button key={t} role="tab" aria-selected={t === tab} className={`flex-1 cursor-pointer py-2.5 font-medium ${t === tab ? "border-b-2 border-accent text-accent" : "text-muted"}`} onClick={() => setTab(t)}>{t}</button>)}
+        {TABS.map((t) => <button key={t} role="tab" aria-selected={t === tab} className={`flex-auto cursor-pointer px-1 py-2.5 text-[13px] font-medium ${t === tab ? "border-b-2 border-accent text-accent" : "text-muted"}`} onClick={() => setTab(t)}>{t}</button>)}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {tab === "Fotos" && <Photos loading={loading} error={error} />}
         {tab === "Vorlagen" && <Templates />}
         {tab === "Hintergrund" && <Backgrounds />}
+        {tab === "Gestaltung" && <DesignPanel />}
       </div>
     </aside>
   );
@@ -113,6 +115,8 @@ function Templates() {
   const n = page.elements.filter((e) => e.type === "photo" && e.assetId).length;
   return (
     <div className="space-y-3">
+      <DesignList />
+      <h3 className="border-t border-line pt-3 font-semibold">Nur Fotos</h3>
       <p className="text-muted">{page.locked ? "Diese Seite ist gesperrt." : n ? `Ordnet die ${n === 1 ? "eine Aufnahme" : `${n} Fotos`} dieser Seite neu an. Freie Plätze bleiben leere Rahmen.` : "Legt leere Rahmen an, die du mit Fotos füllst."}</p>
       <ul className="grid grid-cols-3 gap-2">
         {TEMPLATES.filter((t) => t.photos >= n).map((t) => (

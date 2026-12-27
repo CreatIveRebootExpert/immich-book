@@ -1,14 +1,14 @@
 import { expect, it } from "vitest";
 import { DEFAULT_PRINT, newBook } from "../book/presets";
-import { NO_EFFECTS } from "../book/schema";
+import { NO_EFFECTS, PHOTO_DEFAULTS, TEXT_DEFAULTS } from "../book/schema";
 import type { Asset, Element } from "../book/types";
 import { FALLBACK } from "../render/text";
 import { preflight } from "./preflight";
 
 const A = "00000000-0000-4000-8000-000000000001";
 const asset: Asset = { id: A, name: "a.jpg", mime: "image/jpeg", width: 6000, height: 6000, takenAt: "", place: null, description: null, favorite: false, rating: null, people: [], tags: [], duplicateId: null, camera: null, faces: [{ x: 0, y: 0.4, w: 0.1, h: 0.1, name: "Eva" }] };
-const photo = (o: object): Element => ({ id: "a", type: "photo", x: 20, y: 20, w: 50, h: 50, rotation: 0, opacity: 1, assetId: A, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: NO_EFFECTS, radius: 0, border: { width: 0, color: "#ffffff" }, ...o });
-const text = (o: object): Element => ({ id: "t", type: "text", x: 20, y: 20, w: 80, h: 20, rotation: 0, opacity: 1, text: "Hallo", font: "Lora", bold: false, italic: false, sizePt: 12, color: "#000000", align: "left", valign: "top", lineHeight: 1.3, letterSpacing: 0, ...o });
+const photo = (o: object): Element => ({ ...PHOTO_DEFAULTS, id: "a", type: "photo", x: 20, y: 20, w: 50, h: 50, assetId: A, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: NO_EFFECTS, ...o });
+const text = (o: object): Element => ({ ...TEXT_DEFAULTS, id: "t", type: "text", x: 20, y: 20, w: 80, h: 20, text: "Hallo", font: "Lora", sizePt: 12, color: "#000000", ...o });
 function codes(elements: Element[], small = false) {
   let i = 0;
   const book = newBook(DEFAULT_PRINT, 2, () => `p${i++}`);

@@ -1,6 +1,7 @@
 import { bleedRect, contains, cropRect, faceOnPage, gutterRect, overlaps, pageSide, safeRect, type Rect, type Side } from "../book/geometry";
-import { NO_EFFECTS } from "../book/schema";
-import type { Asset, Crop, Element, Face, Page, PhotoElement, PrintSettings, TextElement } from "../book/types";
+import { NO_EFFECTS, PHOTO_DEFAULTS, TEXT_DEFAULTS } from "../book/schema";
+import type { Asset, BookStyle, Crop, Element, Face, Page, PhotoElement, PrintSettings, TextElement } from "../book/types";
+import { styleTexts } from "../design/apply";
 import { DEFAULT_FONT } from "../fonts/catalog";
 import { MAX_PHOTOS, slots, TEMPLATES, type Template } from "./templates";
 
@@ -100,8 +101,8 @@ export function applyTemplate(i: LayoutInput): { elements: Element[]; cost: numb
   const used = s.photos.reduce((a, r) => a + r.w * r.h, 0) + s.texts.reduce((a, t) => a + t.rect.w * t.rect.h, 0);
   const cost = fit + 0.4 * Math.max(0, 1 - used / (area.w * area.h));
   const elements: Element[] = placed.map(({ rect, asset, crop }) => ({
-    id: i.makeId(), type: "photo", x: round(rect.x), y: round(rect.y), w: round(rect.w), h: round(rect.h), rotation: 0, opacity: 1,
-    assetId: asset.id, crop, effects: { ...NO_EFFECTS }, radius: 0, border: { width: 0, color: "#ffffff" },
+    ...PHOTO_DEFAULTS, border: { ...PHOTO_DEFAULTS.border }, id: i.makeId(), type: "photo", x: round(rect.x), y: round(rect.y), w: round(rect.w), h: round(rect.h),
+    assetId: asset.id, crop, effects: { ...NO_EFFECTS },
   }));
   for (const t of s.texts) {
     const text = (t.role === "title" ? i.title : i.caption)?.trim();
@@ -122,8 +123,8 @@ export function textElement(id: string, r: Rect, role: "title" | "caption", text
     size -= 0.5;
   }
   return {
-    id, type: "text", x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h), rotation: 0, opacity: 1, text, font, bold: false, italic: false,
-    sizePt: Math.round(size * 2) / 2, color, align: "center", valign: "middle", lineHeight: 1.3, letterSpacing: 0,
+    ...TEXT_DEFAULTS, id, type: "text", x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h), text, font,
+    sizePt: Math.round(size * 2) / 2, color, role, align: "center", valign: "middle",
   };
 }
 
@@ -179,7 +180,7 @@ export function chunkByTime(photos: Asset[], pages: number, maxPerPage = 6): Ass
 
 export type AutoResult = { pages: Page[]; omitted: number };
 /** Regelbasierte Anordnung ohne KI: Titelseite, danach chronologisch. Gesperrte Seiten bleiben unberührt. */
-export function autoLayout(o: { pages: Page[]; photos: Asset[]; print: PrintSettings; title: string; makeId: () => string }): AutoResult {
+export function autoLayout(o: { pages: Page[]; photos: Asset[]; print: PrintSettings; style: BookStyle; title: string; makeId: () => string }): AutoResult {
   const sorted = withoutDuplicates([...o.photos]).sort((a, b) => a.takenAt.localeCompare(b.takenAt));
   const onLocked = new Set(o.pages.filter((p) => p.locked).flatMap((p) => p.elements.map((e) => (e.type === "photo" ? e.assetId : null))));
   let photos = sorted.filter((p) => !onLocked.has(p.id));
@@ -187,7 +188,8 @@ export function autoLayout(o: { pages: Page[]; photos: Asset[]; print: PrintSett
   const result = [...o.pages];
   const put = (index: number, list: Asset[], content: PageContent, avoid?: string) => {
     const [template] = rankTemplates(list, o.print, pageSide(index), content, avoid);
-    result[index] = { ...o.pages[index], elements: applyTemplate({ template, photos: list, print: o.print, side: pageSide(index), makeId: o.makeId, ...content }).elements };
+    const page = o.pages[index];
+    result[index] = { ...page, elements: styleTexts(applyTemplate({ template, photos: list, print: o.print, side: pageSide(index), makeId: o.makeId, ...content }).elements, o.style, page.background) };
     return template.id;
   };
   if (open.length > 1 && open[0].index === 0 && photos.length) {

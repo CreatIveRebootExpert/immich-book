@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { bleedRect, bounds, cropRect, gutterRect, overlaps, pageSide, safeRect, spreads, type Rect } from "@/lib/book/geometry";
+import { bleedRect, bounds, cropRect, facingIndex, gutterRect, overlaps, pageSide, pictureRect, safeRect, spreads, type Rect } from "@/lib/book/geometry";
 import { resize, snapDelta, snapLines, type Guides, type Handle } from "@/lib/book/snap";
 import type { Element, PhotoElement } from "@/lib/book/types";
 import type { Photo } from "@/lib/immich/types";
@@ -154,12 +154,13 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
       edit([g.el.id], (el) => { el.rotation = a; });
     } else {
       const asset = assets[g.el.assetId!];
-      const c = cropRect(asset, g.el, g.el.crop);
+      const pic = pictureRect(g.el);
+      const c = cropRect(asset, pic, g.el.crop);
       const a = (-g.el.rotation * Math.PI) / 180;
       const dx = p.x - g.start.x, dy = p.y - g.start.y;
       const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
-      const cx = Math.min(1 - c.w / 2, Math.max(c.w / 2, c.x + c.w / 2 - (lx / g.el.w) * c.w));
-      const cy = Math.min(1 - c.h / 2, Math.max(c.h / 2, c.y + c.h / 2 - (ly / g.el.h) * c.h));
+      const cx = Math.min(1 - c.w / 2, Math.max(c.w / 2, c.x + c.w / 2 - (lx / pic.w) * c.w));
+      const cy = Math.min(1 - c.h / 2, Math.max(c.h / 2, c.y + c.h / 2 - (ly / pic.h) * c.h));
       edit([g.el.id], (el) => { if (el.type === "photo") el.crop = { ...el.crop, cx, cy }; });
     }
   }
@@ -198,7 +199,7 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
     const el = doc.pages[active].elements.find((x) => x.id === id);
     if (!el || locked) return;
     if (el.type === "text") return onEditText();
-    if (el.assetId) useEditor.setState({ cropping: cropping === el.id ? null : el.id, selection: [el.id] });
+    if (el.type === "photo" && el.assetId) useEditor.setState({ cropping: cropping === el.id ? null : el.id, selection: [el.id] });
   }
 
   useEffect(() => {
@@ -242,12 +243,14 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
             const page = doc.pages[i];
             const s = safeRect(print, pageSide(i));
             const g = gutterRect(print, pageSide(i));
+            // Beim Ziehen ist die aktive Seite nicht beschnitten; ein zweites Abbild auf der Gegenseite würde doppelt decken.
+            const facing = moving && i !== active ? null : doc.pages[facingIndex(doc.pages.length, i) ?? -1];
             const line = { fill: "none", strokeWidth: px, pointerEvents: "none" as const };
             return (
               <g key={page.id} transform={`translate(${offset(i)} 0)`} data-page={i}>
                 <clipPath id={`page-${page.id}`}><rect {...visible(i)} /></clipPath>
                 <g clipPath={moving && i === active ? undefined : `url(#page-${page.id})`}>
-                  <PageLayer page={page} print={print} assets={assets} size={scale * print.width > 900 ? "large" : "medium"} scope="m" />
+                  <PageLayer page={page} facing={facing} side={pageSide(i)} print={print} assets={assets} size={scale * print.width > 900 ? "large" : "medium"} scope="m" />
                 </g>
                 {view.guides && (
                   <g data-guides>
@@ -271,7 +274,7 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
                   <>
                     <line x1={el.x + el.w / 2} x2={el.x + el.w / 2} y1={el.y} y2={el.y - 22 * px} stroke="#1f6f64" strokeWidth={px} />
                     <circle data-handle="rotate" cx={el.x + el.w / 2} cy={el.y - 22 * px} r={6 * px} fill="#fff" stroke="#1f6f64" strokeWidth={1.5 * px} style={{ cursor: "grab" }} />
-                    {HANDLES.map(([h, fx, fy, cursor]) => (
+                    {HANDLES.filter(([h]) => el.type !== "shape" || el.shape !== "line" || h === "e" || h === "w").map(([h, fx, fy, cursor]) => (
                       <rect key={h} data-handle={h} x={el.x + fx * el.w - 5 * px} y={el.y + fy * el.h - 5 * px} width={10 * px} height={10 * px} rx={2 * px} fill="#fff" stroke="#1f6f64" strokeWidth={1.5 * px} style={{ cursor: el.rotation ? "pointer" : cursor }} />
                     ))}
                   </>

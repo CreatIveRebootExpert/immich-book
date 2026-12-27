@@ -1,7 +1,7 @@
 import "server-only";
 import type { User } from "@prisma/client";
 import sharp from "sharp";
-import { bleedRect, cropRect, type Rect } from "../book/geometry";
+import { bleedRect, cropRect, pictureRect, type Rect } from "../book/geometry";
 import type { Asset, Book, Effects } from "../book/types";
 import { pixelRegion, renderImage } from "../imaging/pipeline";
 import { cached } from "../imaging/cache";
@@ -18,8 +18,12 @@ function needs(book: Book): Map<string, Need> {
       const frame = bleedRect(book.print);
       out.set(`bg-${page.id}`, { asset: book.assets[bg.assetId], effects: { blur: bg.blur }, frame, visible: cropRect(book.assets[bg.assetId], frame, { cx: 0.5, cy: 0.5, zoom: 1 }) });
     }
-    for (const el of page.elements)
-      if (el.type === "photo" && el.assetId && book.assets[el.assetId]) out.set(el.id, { asset: book.assets[el.assetId], effects: el.effects, frame: el, visible: cropRect(book.assets[el.assetId], el, el.crop) });
+    for (const el of page.elements) {
+      const asset = el.type === "photo" && el.assetId ? book.assets[el.assetId] : undefined;
+      if (el.type !== "photo" || !asset) continue;
+      const frame = pictureRect(el);
+      out.set(el.id, { asset, effects: el.effects, frame, visible: cropRect(asset, frame, el.crop) });
+    }
   }
   return out;
 }

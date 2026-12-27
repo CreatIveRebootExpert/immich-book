@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { STYLES } from "../design/styles";
 
 /** Alle Längen in Millimetern, Ursprung ist die linke obere Ecke der beschnittenen Seite. */
 const mm = z.number().finite().min(-2000).max(2000);
@@ -25,7 +26,15 @@ export const NO_EFFECTS: Effects = effectsSchema.parse({});
 export const cropSchema = z.object({ cx: unit, cy: unit, zoom: z.number().min(1).max(10) });
 export type Crop = z.infer<typeof cropSchema>;
 
-const base = { id, x: mm, y: mm, w: size, h: size, rotation: z.number().min(-360).max(360).default(0), opacity: unit.default(1) };
+/** Ob ein Element auf der Nachbarseite weiterläuft und dort hinter oder vor deren Inhalt liegt */
+export const ACROSS = ["no", "below", "above"] as const;
+const base = { id, x: mm, y: mm, w: size, h: size, rotation: z.number().min(-360).max(360).default(0), opacity: unit.default(1), across: z.enum(ACROSS).default("no") };
+const sizePt = z.number().min(4, "Schrift unter 4 pt ist nicht druckbar.").max(400);
+const font = z.string().min(1).max(80);
+
+/** Sofortbild: Papierrand an drei Seiten und ein breiterer Streifen unten, beides innerhalb des Rahmens */
+export const polaroidSchema = z.object({ side: z.number().min(0).max(50), bottom: z.number().min(0).max(100), color });
+export const captionSchema = z.object({ text: z.string().max(300), font, sizePt, color });
 
 export const photoSchema = z.object({
   ...base,
@@ -35,25 +44,80 @@ export const photoSchema = z.object({
   effects: effectsSchema,
   radius: z.number().min(0).max(500).default(0),
   border: z.object({ width: z.number().min(0).max(50), color }).default({ width: 0, color: "#ffffff" }),
+  polaroid: polaroidSchema.nullable().default(null),
+  /** Steht im unteren Papierstreifen und dreht sich mit; ohne Sofortbild-Rahmen unsichtbar */
+  caption: captionSchema.nullable().default(null),
+  shadow: unit.default(0),
 });
+export const TEXT_ROLES = ["overline", "title", "subtitle", "body", "caption"] as const;
+export type TextRole = (typeof TEXT_ROLES)[number];
 export const textSchema = z.object({
   ...base,
   type: z.literal("text"),
   text: z.string().max(5000),
-  font: z.string().min(1).max(80),
+  font,
   bold: z.boolean().default(false),
   italic: z.boolean().default(false),
-  sizePt: z.number().min(4, "Schrift unter 4 pt ist nicht druckbar.").max(400),
+  sizePt,
   color,
   align: z.enum(["left", "center", "right"]).default("left"),
   valign: z.enum(["top", "middle", "bottom"]).default("top"),
   lineHeight: z.number().min(0.7).max(4).default(1.3),
   letterSpacing: z.number().min(-0.2).max(2).default(0),
+  /** Rolle im Buchstil: Wechselt der Stil, wechseln Schrift, Größe und Farbe mit */
+  role: z.enum(TEXT_ROLES).nullable().default(null),
+  hyphenate: z.boolean().default(false),
+  /** Zusätzlicher Abstand zwischen Absätzen in Zeilenhöhen */
+  paragraphSpacing: z.number().min(0).max(5).default(0),
 });
-export const elementSchema = z.discriminatedUnion("type", [photoSchema, textSchema]);
+export const SHAPES = ["rect", "ellipse", "line"] as const;
+export const shapeSchema = z.object({
+  ...base,
+  type: z.literal("shape"),
+  shape: z.enum(SHAPES),
+  fill: color.nullable().default(null),
+  stroke: color,
+  strokeWidth: z.number().min(0).max(50).default(0.3),
+  dashed: z.boolean().default(false),
+  radius: z.number().min(0).max(500).default(0),
+});
+
+const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]*$/;
+/** Eingelesene eigene Grafik: nur Pfaddaten, daher weder Skripte noch fremde Adressen möglich */
+export const artSchema = z.object({
+  name: z.string().max(80), w: z.number().positive().max(1e6), h: z.number().positive().max(1e6),
+  parts: z.array(z.object({ d: z.string().max(100_000).regex(PATH), m: z.array(z.number().finite()).length(6).optional(), evenodd: z.boolean().optional(), stroke: z.number().positive().max(1e6).optional() })).min(1).max(400),
+}).refine((a) => a.parts.reduce((s, p) => s + p.d.length, 0) <= 150_000, "Die Grafik ist zu umfangreich. Bitte vereinfachen.");
+export const ornamentSchema = z.object({
+  ...base,
+  type: z.literal("ornament"),
+  /** Kennung aus dem Katalog, bei eigenen Grafiken „own“ */
+  ornament: z.string().min(1).max(40),
+  art: artSchema.nullable().default(null),
+  color,
+  flip: z.boolean().default(false),
+});
+export const elementSchema = z.discriminatedUnion("type", [photoSchema, textSchema, shapeSchema, ornamentSchema]);
 export type PhotoElement = z.infer<typeof photoSchema>;
 export type TextElement = z.infer<typeof textSchema>;
+export type ShapeElement = z.infer<typeof shapeSchema>;
+export type OrnamentElement = z.infer<typeof ornamentSchema>;
 export type Element = z.infer<typeof elementSchema>;
+
+/** Vorgabewerte für neu angelegte Elemente, dieselben wie beim Lesen älterer Bücher */
+export const PHOTO_DEFAULTS = { rotation: 0, opacity: 1, across: "no", radius: 0, border: { width: 0, color: "#ffffff" }, polaroid: null, caption: null, shadow: 0 } as const satisfies Partial<PhotoElement>;
+export const TEXT_DEFAULTS = { rotation: 0, opacity: 1, across: "no", bold: false, italic: false, align: "left", valign: "top", lineHeight: 1.3, letterSpacing: 0, role: null, hyphenate: false, paragraphSpacing: 0 } as const satisfies Partial<TextElement>;
+export const POLAROID = { side: 3, bottom: 14, color: "#ffffff" };
+
+export const PALETTE = ["paper", "ink", "title", "accent", "ornament"] as const;
+const roleSchema = z.object({ font, bold: z.boolean(), italic: z.boolean(), sizePt, color: z.enum(PALETTE), lineHeight: z.number().min(0.7).max(4), letterSpacing: z.number().min(-0.2).max(2), hyphenate: z.boolean(), paragraphSpacing: z.number().min(0).max(5) });
+export type RoleStyle = z.infer<typeof roleSchema>;
+export const styleSchema = z.object({
+  id: z.string().max(40), ornament: z.string().min(1).max(40),
+  colors: z.object({ paper: color, ink: color, title: color, accent: color, ornament: color }),
+  roles: z.object({ overline: roleSchema, title: roleSchema, subtitle: roleSchema, body: roleSchema, caption: roleSchema }),
+});
+export type BookStyle = z.infer<typeof styleSchema>;
 
 export const PATTERNS = ["dots", "stripes", "grid", "diagonal", "waves", "confetti", "crosses", "scales", "triangles", "lines"] as const;
 export const backgroundSchema = z.discriminatedUnion("type", [
@@ -104,5 +168,6 @@ export const bookSchema = z.object({
   print: printSchema,
   pages: z.array(pageSchema).min(2, "Ein Buch braucht mindestens 2 Seiten.").max(300, "Mehr als 300 Seiten sind nicht vorgesehen."),
   assets: z.record(z.string(), assetSchema),
+  style: styleSchema.default(() => structuredClone(STYLES[0].value)),
 });
 export type Book = z.infer<typeof bookSchema>;

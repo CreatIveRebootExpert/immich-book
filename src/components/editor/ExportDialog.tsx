@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { preflight, type Issue } from "@/lib/export/preflight";
+import { textsOf } from "@/lib/book/parts";
 import { api } from "@/lib/fetcher";
 import { browserMetrics, ensureFonts } from "@/lib/fonts/browser";
 import { currentBook, saveNow, useEditor } from "./store";
@@ -24,7 +25,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     let live = true;
     const book = currentBook();
-    const texts = book.pages.flatMap((p) => p.elements.filter((e) => e.type === "text"));
+    const texts = book.pages.flatMap((p) => p.elements.flatMap(textsOf));
     void ensureFonts(texts).then(() => { if (live) setIssues(preflight(book, browserMetrics)); });
     return () => { live = false; };
   }, []);

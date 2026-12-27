@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { pageSide } from "@/lib/book/geometry";
 import type { Asset, Page } from "@/lib/book/types";
 import { api } from "@/lib/fetcher";
 import { autoLayout } from "@/lib/layout/solver";
@@ -23,7 +24,7 @@ export function AutoDialog({ onClose }: { onClose: () => void }) {
     try {
       const { assets } = await api<{ assets: Asset[] }>(`/api/projects/${project.id}/assets`, { body: {} });
       addAssets(assets);
-      const r = autoLayout({ pages: doc.pages, photos: assets, print: doc.print, title: project.title, makeId });
+      const r = autoLayout({ pages: doc.pages, photos: assets, print: doc.print, style: doc.style, title: project.title, makeId });
       setProposal({ pages: r.pages, note: r.omitted ? `${r.omitted} Fotos bleiben außen vor: Serienbilder und Aufnahmen, für die kein Platz war.` : "Alle Fotos sind untergebracht." });
     } catch (e) {
       setError((e as Error).message);
@@ -53,7 +54,7 @@ export function ProposalView({ proposal, onBack, onClose }: { proposal: Proposal
     <Dialog title="Vorschlag" onClose={onClose} wide>
       <p className="mb-3">{proposal.note}</p>
       <ul className="mb-4 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3" data-testid="proposal">
-        {changed.map(({ p, i }) => <li key={p.id}><div className="overflow-hidden rounded border border-line"><div className="w-full"><MiniPage page={p} print={doc.print} assets={assets} scope="v" /></div></div><span className="text-xs text-muted">Seite {i + 1}</span></li>)}
+        {changed.map(({ p, i }) => <li key={p.id}><div className="overflow-hidden rounded border border-line"><div className="w-full"><MiniPage page={p} side={pageSide(i)} print={doc.print} assets={assets} scope="v" /></div></div><span className="text-xs text-muted">Seite {i + 1}</span></li>)}
       </ul>
       <div className="sticky bottom-0 flex gap-2 bg-panel py-2">
         <button className="btn btn-primary" onClick={() => { change((d) => { d.pages = proposal.pages; }); select([]); onClose(); }}>Übernehmen</button>

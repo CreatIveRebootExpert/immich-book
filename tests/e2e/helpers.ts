@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 import sharp from "sharp";
+import { PHOTO_DEFAULTS, TEXT_DEFAULTS } from "../../src/lib/book/schema";
 import type { Book, Element, Page as BookPage, PrintSettings } from "../../src/lib/book/types";
 
 export const SMALL = "00000009-0000-4000-8000-000000000001";
@@ -51,9 +52,9 @@ export async function open(page: Page, id: string) {
 }
 export const FX = { blur: 0, sharpen: 0, outline: 0, outlineOnly: false, grayscale: 0, sepia: 0, brightness: 0, contrast: 0, saturation: 0 };
 export const photoEl = (id: string, assetId: string, r: [number, number, number, number], extra: object = {}): Element =>
-  ({ id, type: "photo", x: r[0], y: r[1], w: r[2], h: r[3], rotation: 0, opacity: 1, assetId, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: FX, radius: 0, border: { width: 0, color: "#ffffff" }, ...extra }) as Element;
+  ({ ...PHOTO_DEFAULTS, id, type: "photo", x: r[0], y: r[1], w: r[2], h: r[3], assetId, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: FX, ...extra }) as Element;
 export const textEl = (id: string, text: string, r: [number, number, number, number], extra: object = {}): Element =>
-  ({ id, type: "text", x: r[0], y: r[1], w: r[2], h: r[3], rotation: 0, opacity: 1, text, font: "Lora", bold: false, italic: false, sizePt: 18, color: "#000000", align: "left", valign: "top", lineHeight: 1.3, letterSpacing: 0, ...extra }) as Element;
+  ({ ...TEXT_DEFAULTS, id, type: "text", x: r[0], y: r[1], w: r[2], h: r[3], text, font: "Lora", sizePt: 18, color: "#000000", ...extra }) as Element;
 export const pageWith = (p: BookPage, elements: Element[], background?: BookPage["background"]) => { p.elements = elements; if (background) p.background = background; };
 
 /** Holt Bilddaten der verwendeten Fotos ins Buch, so wie es der Editor beim Einfügen tut. */

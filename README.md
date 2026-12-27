@@ -26,6 +26,10 @@ In `.env` außerdem setzen:
 
 Jeder Nutzer hinterlegt in den Einstellungen einen eigenen API-Key. Nötig sind nur Leserechte: `user.read`, `album.read`, `asset.read`, `asset.view`, `asset.download`, `face.read`, `person.read`. Der Key liegt verschlüsselt in der Datenbank und wird nie an den Browser geschickt.
 
+## Gestaltung
+
+Im Editor unter „Gestaltung“ wählst du einen Buchstil (Farben und Schriften für das ganze Buch) und fügst Formen, Ornamente oder eigene SVG-Grafiken ein. Unter „Vorlagen“ stehen gestaltete Seiten und Doppelseiten. Von eigenen SVG-Grafiken werden nur die Umrisse in einer Farbe übernommen.
+
 ## Druck
 
 - Beschnitt, Sicherheitsabstand, Falzzone, Mindestabstand, Zielauflösung und Seitenvielfaches gibt dein Druckdienst vor. Trage sie unter „Druck“ ein.

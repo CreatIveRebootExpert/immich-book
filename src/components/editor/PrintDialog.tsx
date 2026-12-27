@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { rescalePage } from "@/lib/book/geometry";
+import { rescalePage, rescaleStyle } from "@/lib/book/geometry";
 import { printSchema } from "@/lib/book/schema";
 import { emptyPage } from "@/lib/book/presets";
 import { PrintForm } from "../PrintForm";
@@ -18,6 +18,7 @@ export function PrintDialog({ onClose, onCheck }: { onClose: () => void; onCheck
     change((d) => {
       d.pages = doc.pages.map((p) => rescalePage(p, doc.print, print));
       for (let i = 0; i < missing; i++) d.pages.push(emptyPage(makeId()));
+      d.style = rescaleStyle(doc.style, doc.print, print);
       d.print = print;
     });
     onCheck();

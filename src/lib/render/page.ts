@@ -1,5 +1,7 @@
-import { bleedRect, cropRect, ptToMm, type Rect } from "../book/geometry";
-import type { Asset, Background, Effects, Element, Page, PhotoElement, PrintSettings, TextElement } from "../book/types";
+import { bleedRect, cropRect, pictureRect, ptToMm, type Guests, type Rect } from "../book/geometry";
+import { captionText } from "../book/parts";
+import type { Asset, Background, Effects, Element, OrnamentElement, Page, PhotoElement, PrintSettings, ShapeElement, TextElement } from "../book/types";
+import { artOf } from "../design/ornaments";
 import { h, type Node } from "./nodes";
 import { patternPath } from "./patterns";
 import { FALLBACK, layoutText, type GetMetrics } from "./text";
@@ -13,6 +15,8 @@ export type RenderContext = {
   metrics: GetMetrics;
   /** macht clipPath-Kennungen eindeutig, wenn eine Seite mehrfach im Dokument steht */
   scope: string;
+  /** rückt den linken Rand des Hintergrunds ein, damit am Falz durchlaufende Bilder keine Haarlinie zeigen */
+  paperInset?: number;
 };
 
 const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 };
@@ -59,48 +63,103 @@ export function backgroundNodes(bg: Background, area: Rect, ctx: RenderContext, 
   }
 }
 
+/** Weicher Schatten aus gestaffelten Flächen: bleibt Vektor, ein SVG-Filter würde im PDF zum RGB-Bild. */
+function shadowNodes(el: PhotoElement): Node[] {
+  const steps = 7, reach = Math.min(4, Math.max(1.2, Math.min(el.w, el.h) * 0.045));
+  return Array.from({ length: steps }, (_, i) => {
+    const grow = reach * (1 - (2 * i) / steps) * 0.6;
+    return h("rect", { x: n(el.x - grow), y: n(el.y - grow + reach * 0.4), width: n(Math.max(0, el.w + 2 * grow)), height: n(Math.max(0, el.h + 2 * grow)), rx: n(Math.max(0, grow) + (el.polaroid ? 0 : el.radius)) || undefined, fill: "#000000", "fill-opacity": n((el.shadow * 0.5) / steps) });
+  });
+}
+
 function photoNodes(el: PhotoElement, ctx: RenderContext): Node[] {
-  const box = { x: el.x, y: el.y, width: el.w, height: el.h, rx: Math.min(el.radius, el.w / 2, el.h / 2) || undefined };
-  const out: Node[] = [];
+  const pic = pictureRect(el);
+  const box = { x: n(pic.x), y: n(pic.y), width: n(pic.w), height: n(pic.h), rx: el.polaroid ? undefined : Math.min(el.radius, el.w / 2, el.h / 2) || undefined };
+  const out: Node[] = el.shadow > 0 ? shadowNodes(el) : [];
+  if (el.polaroid) out.push(h("rect", { x: el.x, y: el.y, width: el.w, height: el.h, fill: el.polaroid.color }));
   const asset = el.assetId ? ctx.assets[el.assetId] : undefined;
   const src = asset && ctx.image(asset.id, el.effects, el.id);
   if (asset && src) {
     const id = `${ctx.scope}-c-${el.id}`;
-    out.push(h("defs", {}, [h("clipPath", { id }, [h("rect", box)])]), h("g", { "clip-path": `url(#${id})` }, [imageNode(src, cropRect(asset, el, el.crop), el)]));
+    out.push(h("defs", {}, [h("clipPath", { id }, [h("rect", box)])]), h("g", { "clip-path": `url(#${id})` }, [imageNode(src, cropRect(asset, pic, el.crop), pic)]));
   } else {
     out.push(h("rect", { ...box, fill: "#e5e2dc" }));
   }
-  if (el.border.width > 0) {
+  const caption = captionText(el);
+  if (caption) out.push(...lineNodes(caption, ctx));
+  if (el.border.width > 0 && !el.polaroid) {
     const b = Math.min(el.border.width, el.w / 2, el.h / 2);
     out.push(h("rect", { x: el.x + b / 2, y: el.y + b / 2, width: el.w - b, height: el.h - b, rx: Math.max(0, el.radius - b / 2) || undefined, fill: "none", stroke: el.border.color, "stroke-width": b }));
   }
   return out;
 }
 
-function textNodes(el: TextElement, ctx: RenderContext): Node[] {
+function lineNodes(el: TextElement, ctx: RenderContext): Node[] {
   const layout = layoutText(el, ctx.metrics(el.font, el.bold, el.italic) ?? FALLBACK);
   const size = ptToMm(el.sizePt);
-  return [
-    // Unsichtbare Fläche, damit der ganze Rahmen anklickbar ist
-    h("rect", { x: el.x, y: el.y, width: el.w, height: el.h, fill: "none", "pointer-events": "all" }),
-    ...layout.lines.filter((l) => l.text).map((l) =>
-      h("text", {
-        x: n(el.x + l.x), y: n(el.y + l.y), fill: el.color, "font-family": `'${el.font.replace(/['\\]/g, "")}'`, "font-size": n(size),
-        "font-weight": el.bold ? 700 : 400, "font-style": el.italic ? "italic" : undefined, "letter-spacing": el.letterSpacing ? n(el.letterSpacing * size) : undefined,
-        "text-rendering": "geometricPrecision", "xml:space": "preserve", class: "fb-text",
-      }, l.text),
-    ),
-  ];
+  return layout.lines.filter((l) => l.text).map((l) =>
+    h("text", {
+      x: n(el.x + l.x), y: n(el.y + l.y), fill: el.color, "font-family": `'${el.font.replace(/['\\]/g, "")}'`, "font-size": n(size),
+      "font-weight": el.bold ? 700 : 400, "font-style": el.italic ? "italic" : undefined, "letter-spacing": el.letterSpacing ? n(el.letterSpacing * size) : undefined,
+      "text-rendering": "geometricPrecision", "xml:space": "preserve", class: "fb-text",
+    }, l.text),
+  );
+}
+/** Unsichtbare Fläche, damit der ganze Rahmen anklickbar ist */
+const hitArea = (el: Rect) => h("rect", { x: el.x, y: el.y, width: el.w, height: el.h, fill: "none", "pointer-events": "all" });
+
+function shapeNodes(el: ShapeElement): Node[] {
+  const w = el.strokeWidth;
+  const line = { stroke: w ? el.stroke : undefined, "stroke-width": w ? n(w) : undefined, "stroke-dasharray": el.dashed && w ? `${n(w * 4)} ${n(w * 3)}` : undefined };
+  if (el.shape === "line") return [hitArea(el), h("path", { d: `M${n(el.x)} ${n(el.y + el.h / 2)}h${n(el.w)}`, fill: "none", ...line })];
+  // Der Strich liegt ganz innerhalb des Rahmens, damit die Maße stimmen.
+  const i = Math.min(w, el.w, el.h) / 2;
+  const fill = el.fill ?? "none";
+  if (el.shape === "ellipse") return [hitArea(el), h("ellipse", { cx: n(el.x + el.w / 2), cy: n(el.y + el.h / 2), rx: n(el.w / 2 - i), ry: n(el.h / 2 - i), fill, ...line })];
+  return [hitArea(el), h("rect", { x: n(el.x + i), y: n(el.y + i), width: n(el.w - 2 * i), height: n(el.h - 2 * i), rx: n(Math.max(0, Math.min(el.radius, el.w / 2, el.h / 2) - i)) || undefined, fill, ...line })];
+}
+
+/** Zeichnet das Ornament unverzerrt und mittig in seinen Rahmen. */
+export function ornamentNodes(el: OrnamentElement): Node[] {
+  const art = artOf(el);
+  if (!art) return [hitArea(el)];
+  const k = Math.min(el.w / art.w, el.h / art.h);
+  const x = el.x + (el.w - art.w * k) / 2, y = el.y + (el.h - art.h * k) / 2;
+  const k6 = Math.round(k * 1e6) / 1e6;
+  return [hitArea(el), h("g", { transform: el.flip ? `matrix(${-k6} 0 0 ${k6} ${n(x + art.w * k)} ${n(y)})` : `matrix(${k6} 0 0 ${k6} ${n(x)} ${n(y)})` },
+    art.parts.map((p) => h("path", { d: p.d, transform: p.m ? `matrix(${p.m.join(" ")})` : undefined, ...(p.stroke ? { fill: "none", stroke: el.color, "stroke-width": p.stroke, "stroke-linecap": "round", "stroke-linejoin": "round" } : { fill: el.color, "fill-rule": p.evenodd ? "evenodd" : undefined }) })))];
+}
+
+function contentNodes(el: Element, ctx: RenderContext): Node[] {
+  switch (el.type) {
+    case "photo": return photoNodes(el, ctx);
+    case "text": return [hitArea(el), ...lineNodes(el, ctx)];
+    case "shape": return shapeNodes(el);
+    case "ornament": return ornamentNodes(el);
+  }
 }
 
 export function elementNode(el: Element, ctx: RenderContext): Node {
   return h("g", {
     "data-el": el.id, opacity: el.opacity < 1 ? el.opacity : undefined,
     transform: el.rotation ? `rotate(${n(el.rotation)} ${n(el.x + el.w / 2)} ${n(el.y + el.h / 2)})` : undefined,
-  }, el.type === "photo" ? photoNodes(el, ctx) : textNodes(el, ctx));
+  }, contentNodes(el, ctx));
 }
 
-export const pageNodes = (page: Page, ctx: RenderContext): Node[] => [
-  ...backgroundNodes(page.background, bleedRect(ctx.print), ctx, page.id),
+/** Elemente der Gegenseite, die über den Falz hereinragen; eigene Kennungen, weil sie dort ein zweites Mal stehen */
+export const guestNode = (list: Element[], dx: number, ctx: RenderContext): Node => h("g", { transform: `translate(${n(dx)} 0)` }, list.map((el) => elementNode(el, { ...ctx, scope: `${ctx.scope}-n` })));
+
+function paperNodes(page: Page, ctx: RenderContext): Node[] {
+  const area = bleedRect(ctx.print);
+  const nodes = backgroundNodes(page.background, area, ctx, page.id);
+  if (!ctx.paperInset) return nodes;
+  const id = `${ctx.scope}-paper-${page.id}`;
+  return [h("defs", {}, [h("clipPath", { id }, [h("rect", { x: ctx.paperInset, y: area.y, width: area.w, height: area.h })])]), h("g", { "clip-path": `url(#${id})` }, nodes)];
+}
+
+export const pageNodes = (page: Page, ctx: RenderContext, guests: Guests | null = null): Node[] => [
+  ...paperNodes(page, ctx),
+  ...(guests?.below.length ? [guestNode(guests.below, guests.dx, ctx)] : []),
   ...page.elements.map((el) => elementNode(el, ctx)),
+  ...(guests?.above.length ? [guestNode(guests.above, guests.dx, ctx)] : []),
 ];

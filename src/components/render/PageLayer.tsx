@@ -1,6 +1,6 @@
 "use client";
 import { memo, useSyncExternalStore } from "react";
-import { bleedRect } from "@/lib/book/geometry";
+import { bleedRect, guestsFrom, type Side } from "@/lib/book/geometry";
 import { NO_EFFECTS } from "@/lib/book/schema";
 import type { Asset, Background, Element, Page, PrintSettings } from "@/lib/book/types";
 import { browserMetrics, fontVersion, subscribeFonts } from "@/lib/fonts/browser";
@@ -28,16 +28,24 @@ const BackgroundView = memo(function BackgroundView({ bg, pageId, print, asset, 
   return <>{backgroundNodes(bg, bleedRect(print), context(print, asset, size, scope), pageId).map((n, i) => toReact(n, i))}</>;
 });
 
-/** Zeichnet eine Seite; jedes Element wird nur bei eigener Änderung neu berechnet. */
-export function PageLayer({ page, print, assets, size, scope }: { page: Page; print: PrintSettings; assets: Record<string, Asset>; size: Size; scope: string }) {
+/**
+ * Zeichnet eine Seite; jedes Element wird nur bei eigener Änderung neu berechnet.
+ * `facing` ist die Gegenseite, deren Elemente über den Falz hereinragen können.
+ */
+export function PageLayer({ page, facing, side, print, assets, size, scope }: { page: Page; facing?: Page | null; side: Side; print: PrintSettings; assets: Record<string, Asset>; size: Size; scope: string }) {
   const fonts = useFontVersion();
   const bg = page.background;
+  const guests = facing ? guestsFrom(facing, side, print.width) : null;
+  const shift = guests ? `translate(${guests.dx} 0)` : undefined;
+  const views = (list: Element[], where: string) => list.map((el) => (
+    <ElementView key={el.id} el={el} print={print} asset={el.type === "photo" && el.assetId ? assets[el.assetId] : undefined} size={size} scope={where} fonts={el.type === "text" || (el.type === "photo" && el.caption) ? fonts : 0} />
+  ));
   return (
     <>
       <BackgroundView bg={bg} pageId={page.id} print={print} asset={bg.type === "photo" ? assets[bg.assetId] : undefined} size={size} scope={scope} fonts={fonts} />
-      {page.elements.map((el) => (
-        <ElementView key={el.id} el={el} print={print} asset={el.type === "photo" && el.assetId ? assets[el.assetId] : undefined} size={size} scope={scope} fonts={el.type === "text" ? fonts : 0} />
-      ))}
+      {guests && guests.below.length > 0 && <g transform={shift}>{views(guests.below, `${scope}-n`)}</g>}
+      {views(page.elements, scope)}
+      {guests && guests.above.length > 0 && <g transform={shift}>{views(guests.above, `${scope}-n`)}</g>}
     </>
   );
 }

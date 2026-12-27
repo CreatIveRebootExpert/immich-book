@@ -15,6 +15,7 @@ Die automatischen Tests laufen gegen Nachbauten (`tests/mock-immich.ts`, `tests/
 | M6 Automatische Anordnung | mit Nachbau belegt, echter Claude-Lauf offen |
 | M7 Gesamtabnahme | im Container mit Nachbauten belegt, Abschluss nach M1, M6 und M8 |
 | M8 MCP und Claude-Key als Option | umgesetzt und mit Testclient belegt, echter Agent offen |
+| M9 Gestaltung | umgesetzt und mit Nachbauten belegt, Doppelseite im echten Buch offen |
 
 ## M0
 - [x] `npm run dev` und `docker compose up` liefern eine funktionierende Anmeldung (`ablauf.spec.ts`, Chrome)
@@ -103,3 +104,20 @@ Die automatischen Tests laufen gegen Nachbauten (`tests/mock-immich.ts`, `tests/
 - [x] README beschreibt die Einrichtung für Claude Code; der Gesamtablauf im Container enthält MCP
 
 Belege: `6-mcp.spec.ts`, `edits.test.ts`, `ablauf.spec.ts`. Verborgen werden nur Namen, die Immich als Person kennt.
+
+## M9: Gestaltung (Ergänzung vom 27.12.2026)
+
+**Ziel:** Seiten wie in einem gestalteten Reisebuch: Ornamente bis über den Falz, Schreibschrift-Titel, Sofortbild, Text mit Silbentrennung. Alles gilt gleich für Editor, PDF und MCP.
+
+**Kriterien**
+- [x] 19 eigene Ornamente, dazu eigene SVG-Grafiken (nur Umrisse, einfarbig); Farbe, Drehung, Spiegelung und Deckkraft einstellbar
+- [x] Linie, Rechteck und Kreis; Fotorahmen als Sofortbild mit Bildunterschrift und Schatten
+- [x] Buchstil aus Farben und Textrollen; ein Wechsel ändert das ganze Buch, eigene Änderungen und gesperrte Seiten bleiben
+- [x] Gestaltete Vorlagen halten in allen geprüften Stilen und Formaten die Druckprüfung ein
+- [x] Elemente können über den Falz auf die Nachbarseite reichen
+- [x] Silbentrennung und Absatzabstand
+- [x] Editor und PDF stimmen im Bildvergleich überein; das CMYK-PDF enthält kein RGB
+- [x] MCP kann Stil, Vorlagen und alle Elemente setzen; Namen in Bildunterschriften bleiben ohne Freigabe verborgen
+- [ ] Doppelseite nach dem Vorbild im Buch „Probelauf“ mit Fotos aus dem Testalbum, PDF gegen Editor verglichen
+
+Belege: `design.test.ts`, `edits.test.ts`, `7-gestaltung.spec.ts`.

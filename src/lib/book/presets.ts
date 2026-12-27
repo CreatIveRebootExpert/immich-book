@@ -1,3 +1,4 @@
+import { sizedStyle, STYLES } from "../design/styles";
 import type { Background, Book, Page, PrintSettings } from "./types";
 
 export const FORMATS = [
@@ -48,5 +49,5 @@ export const BACKGROUNDS: { id: string; name: string; value: Background }[] = [
 export const emptyPage = (id: string): Page => ({ id, background: WHITE, elements: [], locked: false });
 
 export const newBook = (print: PrintSettings, pageCount: number, makeId: () => string): Book => ({
-  version: 1, print, assets: {}, pages: Array.from({ length: pageCount }, () => emptyPage(makeId())),
+  version: 1, print, assets: {}, style: sizedStyle(STYLES[0].value, print), pages: Array.from({ length: pageCount }, () => emptyPage(makeId())),
 });

@@ -1,15 +1,15 @@
 "use client";
 import { memo, useDeferredValue, useEffect, useRef } from "react";
-import { spreads } from "@/lib/book/geometry";
+import { facingIndex, pageSide, spreads, type Side } from "@/lib/book/geometry";
 import type { Asset, Page, PrintSettings } from "@/lib/book/types";
 import { PageLayer } from "../render/PageLayer";
 import { addPages, deletePages, moveSpread } from "./actions";
 import { goTo, useEditor } from "./store";
 
-export const MiniPage = memo(function MiniPage({ page, print, assets, scope }: { page: Page; print: PrintSettings; assets: Record<string, Asset>; scope: string }) {
+export const MiniPage = memo(function MiniPage({ page, facing, side, print, assets, scope }: { page: Page; facing?: Page | null; side: Side; print: PrintSettings; assets: Record<string, Asset>; scope: string }) {
   return (
     <svg viewBox={`0 0 ${print.width} ${print.height}`} className="block h-full max-w-full bg-white" style={{ aspectRatio: `${print.width}/${print.height}` }} aria-hidden>
-      <g pointerEvents="none"><PageLayer page={page} print={print} assets={assets} size="thumb" scope={scope} /></g>
+      <g pointerEvents="none"><PageLayer page={page} facing={facing} side={side} print={print} assets={assets} size="thumb" scope={scope} /></g>
     </svg>
   );
 });
@@ -30,7 +30,7 @@ export function PageStrip() {
         {spreads(doc.pages.length).map((pair, i) => (
           <li key={doc.pages[(pair[0] ?? pair[1])!].id} className="shrink-0 [content-visibility:auto] [contain-intrinsic-size:9rem_5.5rem]">
             <button ref={i === spread ? current : undefined} className={`flex h-16 cursor-pointer overflow-hidden rounded border-2 ${i === spread ? "border-accent" : "border-line"}`} aria-current={i === spread} aria-label={`Seite ${pair.filter((p) => p !== null).map((p) => p! + 1).join(" und ")}`} onClick={() => goTo((pair[0] ?? pair[1])!)}>
-              {pair.map((p) => p !== null && <MiniPage key={doc.pages[p].id} page={doc.pages[p]} print={doc.print} assets={assets} scope="s" />)}
+              {pair.map((p) => p !== null && <MiniPage key={doc.pages[p].id} page={doc.pages[p]} facing={doc.pages[facingIndex(doc.pages.length, p) ?? -1]} side={pageSide(p)} print={doc.print} assets={assets} scope="s" />)}
             </button>
             <span className="block text-center text-xs text-muted">{pair.filter((p) => p !== null).map((p) => p! + 1).join("–")}</span>
           </li>

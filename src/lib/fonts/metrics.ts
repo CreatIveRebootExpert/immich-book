@@ -1,5 +1,6 @@
 import { create } from "fontkit";
 import type { Metrics } from "../render/text";
+import { syllables } from "./hyphenation";
 
 const FEATURES = { liga: false, clig: false, dlig: false };
 
@@ -14,6 +15,7 @@ export function metricsFrom(files: Uint8Array[]): Metrics {
   const cache = new Map<string, number>();
   const pick = (cp: number) => fonts.find((x) => x.hasGlyphForCodePoint(cp)) ?? main;
   return {
+    syllables,
     ascent: main.ascent / main.unitsPerEm,
     descent: Math.abs(main.descent) / main.unitsPerEm,
     missing: (text) => [...new Set(text.normalize("NFC"))].filter((ch) => !/[\s\p{C}\p{M}]/u.test(ch) && !fonts.some((x) => x.hasGlyphForCodePoint(ch.codePointAt(0)!))),

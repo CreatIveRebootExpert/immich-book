@@ -2,12 +2,13 @@
 import { produce, type Draft } from "immer";
 import { nanoid } from "nanoid";
 import { create } from "zustand";
-import type { Asset, Book, Element, Page, PrintSettings } from "@/lib/book/types";
+import { STYLES } from "@/lib/design/styles";
+import type { Asset, Book, BookStyle, Element, Page, PrintSettings } from "@/lib/book/types";
 import type { CustomFont } from "@/lib/fonts/catalog";
 import { api, ApiError } from "@/lib/fetcher";
 import type { Features, Photo } from "@/lib/immich/types";
 
-export type Doc = { print: PrintSettings; pages: Page[] };
+export type Doc = { print: PrintSettings; pages: Page[]; style: BookStyle };
 export type SaveState = "saved" | "dirty" | "saving" | "error" | "conflict";
 export type Project = { id: string; title: string; albumId: string | null; aiAllowImages: boolean; aiAllowNames: boolean };
 export type Icc = { id: string; name: string };
@@ -25,14 +26,14 @@ const HISTORY = 300;
 const empty = {} as unknown;
 
 export const useEditor = create<State>()(() => ({
-  project: empty as Project, fonts: [], icc: [], aiReady: false, doc: { print: empty as PrintSettings, pages: [] }, assets: {}, past: [], future: [], base: null, lastKey: null,
+  project: empty as Project, fonts: [], icc: [], aiReady: false, doc: { print: empty as PrintSettings, pages: [], style: STYLES[0].value }, assets: {}, past: [], future: [], base: null, lastKey: null,
   revision: 0, save: "saved", saveError: "", page: 0, selection: [], cropping: null, photos: [], features: null,
 }));
 const { getState: get, setState: set } = useEditor;
 export const makeId = () => nanoid(10);
 
 export function init(p: InitProps) {
-  set({ ...p, book: undefined, doc: { print: p.book.print, pages: p.book.pages }, assets: p.book.assets, past: [], future: [], base: null, lastKey: null, save: "saved", saveError: "", page: 0, selection: [], cropping: null, photos: [], features: null } as Partial<State>);
+  set({ ...p, book: undefined, doc: { print: p.book.print, pages: p.book.pages, style: p.book.style }, assets: p.book.assets, past: [], future: [], base: null, lastKey: null, save: "saved", saveError: "", page: 0, selection: [], cropping: null, photos: [], features: null } as Partial<State>);
 }
 
 /**
@@ -99,7 +100,7 @@ export function currentBook(): Book {
     if (p.background.type === "photo") keep(p.background.assetId);
     for (const e of p.elements) if (e.type === "photo") keep(e.assetId);
   }
-  return { version: 1, print: doc.print, pages: doc.pages, assets: used };
+  return { version: 1, print: doc.print, pages: doc.pages, assets: used, style: doc.style };
 }
 
 let saving: Promise<void> | null = null;
@@ -133,9 +134,9 @@ export async function resolveConflict(keep: "mine" | "theirs") {
   set({ revision: server.revision, save: "saved" });
 }
 /** Ersetzt den Inhalt als ein Undo-Schritt, etwa für Versionen und Vorschläge. */
-export function loadBook(book: Pick<Book, "print" | "pages" | "assets">) {
+export function loadBook(book: Pick<Book, "print" | "pages" | "assets" | "style">) {
   addAssets(Object.values(book.assets));
-  change((d) => { d.print = book.print; d.pages = book.pages; });
+  change((d) => { d.print = book.print; d.pages = book.pages; d.style = book.style; });
   set((s) => ({ selection: [], cropping: null, page: Math.min(s.page, book.pages.length - 1) }));
 }
 
