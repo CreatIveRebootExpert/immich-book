@@ -1,0 +1,67 @@
+# Fotobuch für Immich
+
+Selbst gehosteter Fotobuch-Editor. Er liest Alben, Personen, Orte und Texterkennung aus deinem Immich, ordnet Fotos regelbasiert oder mit Claude an und erzeugt druckfertige PDFs in sRGB oder CMYK. Immich wird nur gelesen.
+
+## Installation mit Docker
+
+Voraussetzung: Docker und ein erreichbares Immich ab Version 3.2.
+
+```sh
+cp .env.example .env
+openssl rand -base64 32   # Ergebnis als ENCRYPTION_KEY in .env eintragen
+docker compose up -d --build
+```
+
+In `.env` außerdem setzen:
+
+| Variable | Bedeutung |
+|---|---|
+| `IMMICH_URL` | Adresse von Immich, aus Sicht des Containers. Läuft es auf demselben Rechner: `http://host.docker.internal:2283` |
+| `APP_URL` | Adresse, unter der die App im Browser geöffnet wird. Weicht sie ab, werden Änderungen abgelehnt |
+| `APP_PORT` | Port auf dem Rechner, Standard 3100 |
+| `ANTHROPIC_API_KEY` | Optional, nur für die Anordnung mit Claude |
+
+Öffne danach `APP_URL`. Das erste Konto wird Admin und legt unter „Einstellungen“ weitere an. Richte es sofort ein, denn bis dahin kann das jeder, der die Seite erreicht. Außerhalb des Heimnetzes gehört ein Reverse-Proxy mit HTTPS davor.
+
+## Rechte in Immich
+
+Jeder Nutzer hinterlegt in den Einstellungen einen eigenen API-Key. Nötig sind nur Leserechte: `user.read`, `album.read`, `asset.read`, `asset.view`, `asset.download`, `face.read`, `person.read`. Der Key liegt verschlüsselt in der Datenbank und wird nie an den Browser geschickt.
+
+## Druck
+
+- Beschnitt, Sicherheitsabstand, Falzzone, Mindestabstand, Zielauflösung und Seitenvielfaches gibt dein Druckdienst vor. Trage sie unter „Druck“ ein.
+- Für CMYK lädst du in den Einstellungen das ICC-Profil des Druckdienstes hoch, zum Beispiel von eci.org.
+- Vor dem Export meldet die Prüfung unter anderem zu geringe Auflösung, Text im Sicherheitsabstand und Gesichter im Falz.
+- Das PDF ist kein zertifiziertes PDF/X. Umschläge mit Buchrücken erzeugt die App nicht. Bestelle vor dem ersten Buch einen Probedruck.
+
+## Claude
+
+„Anordnen“ bietet drei Umfänge: ganzes Buch, eine Seite, nur Texte. Vorher siehst du die geschätzten Kosten, danach einen Vorschlag zum Übernehmen oder Verwerfen. Fotos und Personennamen werden nur gesendet, wenn du es für das jeweilige Buch freigibst. Titel, Texte, Zeiten, Orte und Beschreibungen gehen immer mit. Anthropic speichert Anfragen an das verwendete Modell 30 Tage. Entfernt werden nur Namen, die Immich als Person kennt.
+
+## Sicherung
+
+Alles liegt im Volume `immich-book_data`. Sichere es bei gestoppter App und bewahre `ENCRYPTION_KEY` getrennt auf: Ohne ihn müssen alle Nutzer ihren Immich-Key neu eingeben.
+
+```sh
+docker compose stop
+docker run --rm -v immich-book_data:/data -v "$PWD":/sicherung debian:bookworm-slim tar czf /sicherung/fotobuch.tgz -C /data .
+docker compose start
+```
+
+Wiederherstellen bei gestoppter App in ein leeres Volume: gleicher Befehl mit `tar xzf /sicherung/fotobuch.tgz -C /data`.
+
+## Aktualisieren
+
+Erst sichern, dann den neuen Stand holen und `docker compose up -d --build` ausführen. Die Datenbank wird beim Start angepasst.
+
+## Entwicklung
+
+Node 24 und für CMYK Ghostscript (`gs`).
+
+```sh
+npm install && npx playwright install chromium
+npm run dev          # http://localhost:3100
+npm run check        # Lint, Typen, Unit-Tests
+npm run test:e2e     # Abläufe im Browser gegen Nachbauten
+npm run test:docker  # Gesamtablauf im Container
+```

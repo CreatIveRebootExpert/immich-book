@@ -1,0 +1,5 @@
+# Nur für die Abnahme: verbindet den Container mit den nachgestellten Diensten auf dem Rechner.
+services:
+  app:
+    environment:
+      ANTHROPIC_BASE_URL: http://host.docker.internal:3195

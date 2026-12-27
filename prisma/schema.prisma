@@ -1,0 +1,117 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x", "linux-arm64-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id             String       @id @default(cuid())
+  username       String       @unique
+  passwordHash   String
+  role           Role         @default(USER)
+  /// AES-256-GCM, siehe src/lib/crypto.ts. Verlässt nie den Server.
+  immichKeyEnc   String?
+  immichUserName String?
+  createdAt      DateTime     @default(now())
+  sessions       Session[]
+  projects       Project[]
+  iccProfiles    IccProfile[]
+  fonts          Font[]
+}
+
+model Session {
+  /// SHA-256 des Cookie-Tokens
+  id        String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([userId])
+}
+
+model Project {
+  id            String           @id @default(cuid())
+  ownerId       String
+  owner         User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title         String
+  /// Immich-Album als Bildquelle
+  albumId       String?
+  /// Buchdokument als JSON, Schema in src/lib/book/schema.ts
+  document      String
+  /// Optimistische Sperre gegen paralleles Überschreiben
+  revision      Int              @default(1)
+  aiAllowImages Boolean          @default(false)
+  aiAllowNames  Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  versions      ProjectVersion[]
+  exports       ExportJob[]
+
+  @@index([ownerId])
+}
+
+model ProjectVersion {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reason    String
+  document  String
+  createdAt DateTime @default(now())
+
+  @@index([projectId])
+}
+
+model IccProfile {
+  id         String   @id @default(cuid())
+  ownerId    String
+  owner      User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name       String
+  colorSpace String
+  file       String
+  createdAt  DateTime @default(now())
+
+  @@index([ownerId])
+}
+
+model Font {
+  id        String   @id @default(cuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  family    String
+  format    String
+  file      String
+  createdAt DateTime @default(now())
+
+  @@index([ownerId])
+}
+
+model ExportJob {
+  id        String    @id @default(cuid())
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status    JobStatus @default(QUEUED)
+  progress  Int       @default(0)
+  message   String?
+  options   String
+  file      String?
+  createdAt DateTime  @default(now())
+
+  @@index([projectId])
+}

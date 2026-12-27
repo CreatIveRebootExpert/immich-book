@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #f4f2ee;
+  --color-panel: #ffffff;
+  --color-ink: #23262b;
+  --color-muted: #6a6f78;
+  --color-line: #dcd8d0;
+  --color-accent: #1f6f64;
+  --color-accent-soft: #dfeeea;
+  --color-danger: #a8322a;
+  --color-warn: #8a5a00;
+  --font-ui: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+}
+
+html, body { height: 100%; }
+body { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-ui); font-size: 14px; }
+.fb-text { white-space: pre; font-variant-ligatures: none; user-select: none; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-panel px-3 py-1.5 font-medium whitespace-nowrap cursor-pointer hover:border-muted disabled:cursor-not-allowed disabled:opacity-45; }
+  .btn-primary { @apply border-accent bg-accent text-white hover:border-accent hover:brightness-110; }
+  .btn-danger { @apply text-danger; }
+  .btn-icon { @apply px-2; }
+  .btn[aria-pressed="true"] { @apply border-accent bg-accent-soft text-accent; }
+  .field { @apply w-full rounded-md border border-line bg-panel px-2.5 py-1.5; }
+  .label { @apply mb-1 block text-xs font-medium text-muted; }
+  .card { @apply rounded-lg border border-line bg-panel; }
+}
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

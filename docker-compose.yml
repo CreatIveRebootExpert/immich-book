@@ -1,0 +1,21 @@
+name: immich-book
+services:
+  app:
+    build: .
+    image: immich-book:local
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3100}:3100"
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:3100}
+      IMMICH_URL: ${IMMICH_URL:-}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY fehlt in .env}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Chromium braucht mehr als die üblichen 64 MB
+    shm_size: 1gb
+    volumes:
+      - data:/data
+volumes:
+  data:
