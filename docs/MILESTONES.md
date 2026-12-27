@@ -15,7 +15,7 @@ Die automatischen Tests laufen gegen Nachbauten (`tests/mock-immich.ts`, `tests/
 | M6 Automatische Anordnung | mit Nachbau belegt, echter Claude-Lauf offen |
 | M7 Gesamtabnahme | im Container mit Nachbauten belegt, Abschluss nach M1, M6 und M8 |
 | M8 MCP und Claude-Key als Option | umgesetzt und mit Testclient belegt, echter Agent offen |
-| M9 Gestaltung | umgesetzt und mit Nachbauten belegt, Doppelseite im echten Buch offen |
+| M9 Gestaltung | fertig, mit Nachbauten und im echten Buch belegt |
 
 ## M0
 - [x] `npm run dev` und `docker compose up` liefern eine funktionierende Anmeldung (`ablauf.spec.ts`, Chrome)
@@ -118,6 +118,6 @@ Belege: `6-mcp.spec.ts`, `edits.test.ts`, `ablauf.spec.ts`. Verborgen werden nur
 - [x] Silbentrennung und Absatzabstand
 - [x] Editor und PDF stimmen im Bildvergleich überein; das CMYK-PDF enthält kein RGB
 - [x] MCP kann Stil, Vorlagen und alle Elemente setzen; Namen in Bildunterschriften bleiben ohne Freigabe verborgen
-- [ ] Doppelseite nach dem Vorbild im Buch „Probelauf“ mit Fotos aus dem Testalbum, PDF gegen Editor verglichen
+- [x] Doppelseite nach dem Vorbild im Buch „Probelauf“ mit Fotos aus dem Testalbum, PDF gegen Editor verglichen (Sichtprüfung in Chrome und am sRGB-PDF, 30 Seiten, 55 Fotos, Druckprüfung ohne Meldung)
 
 Belege: `design.test.ts`, `edits.test.ts`, `7-gestaltung.spec.ts`.
