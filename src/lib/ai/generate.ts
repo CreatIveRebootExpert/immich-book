@@ -44,7 +44,7 @@ export async function prepare(user: User, project: Project, book: Book, req: AiR
     parts = [{ photos, slots: [req.page] }];
   } else {
     const locked = placed((i) => !book.pages[i].locked);
-    const slots = book.pages.flatMap((p, i) => (p.locked ? [] : [i]));
+    const slots = book.pages.flatMap((p, i) => (p.locked || (book.print.cover && i === 1) ? [] : [i]));
     const photos = album.filter((a) => !locked.has(a.id));
     if (!slots.length) throw new AiError("Alle Seiten sind gesperrt.");
     if (!photos.length) throw new AiError("Im Album sind keine Fotos übrig.");

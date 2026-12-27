@@ -1,7 +1,7 @@
 import "server-only";
 import type { User } from "@prisma/client";
 import sharp from "sharp";
-import { bleedRect, cropRect, pictureRect, type Rect } from "../book/geometry";
+import { bleedRect, cropRect, pagePrint, pictureRect, type Rect } from "../book/geometry";
 import type { Asset, Book, Effects } from "../book/types";
 import { pixelRegion, renderImage } from "../imaging/pipeline";
 import { printSource } from "../imaging/source";
@@ -11,10 +11,10 @@ type Need = { asset: Asset; effects: Partial<Effects>; frame: { w: number; h: nu
 /** Alle Bilder des Buchs mit sichtbarem Ausschnitt; Schlüssel wie im Renderer */
 function needs(book: Book): Map<string, Need> {
   const out = new Map<string, Need>();
-  for (const page of book.pages) {
+  for (const [index, page] of book.pages.entries()) {
     const bg = page.background;
     if (bg.type === "photo" && book.assets[bg.assetId]) {
-      const frame = bleedRect(book.print);
+      const frame = bleedRect(pagePrint(book.print, index));
       out.set(`bg-${page.id}`, { asset: book.assets[bg.assetId], effects: { blur: bg.blur }, frame, visible: cropRect(book.assets[bg.assetId], frame, { cx: 0.5, cy: 0.5, zoom: 1 }) });
     }
     for (const el of page.elements) {

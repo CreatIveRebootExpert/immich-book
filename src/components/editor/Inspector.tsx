@@ -1,4 +1,5 @@
 "use client";
+import { pageLabel } from "@/lib/book/cover";
 import type { RefObject } from "react";
 import { effectiveDpi, pictureRect } from "@/lib/book/geometry";
 import { captionText } from "@/lib/book/parts";
@@ -26,7 +27,7 @@ export function Inspector({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
     <aside className="w-72 shrink-0 overflow-y-auto border-l border-line bg-panel p-4" aria-label="Eigenschaften">
       {!els.length && (
         <div className="space-y-3">
-          <h2 className="font-semibold">Seite {page + 1}</h2>
+          <h2 className="font-semibold">{pageLabel(doc.print, page)}</h2>
           <button className="btn w-full" disabled={locked} onClick={addText}>Text hinzufügen</button>
           <button className="btn w-full" disabled={locked} onClick={addFrame}>Leeren Fotorahmen hinzufügen</button>
           <button className="btn w-full" disabled={locked} onClick={() => paste()}>Einfügen</button>

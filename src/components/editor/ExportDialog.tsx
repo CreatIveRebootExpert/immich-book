@@ -1,4 +1,5 @@
 "use client";
+import { pageLabel, spineText } from "@/lib/book/cover";
 import { useEffect, useState } from "react";
 import { preflight, type Issue } from "@/lib/export/preflight";
 import { textsOf } from "@/lib/book/parts";
@@ -16,6 +17,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const [issues, setIssues] = useState<Issue[] | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [layout, setLayout] = useState<"pages" | "spreads">("pages");
+  const [part, setPart] = useState<"all" | "cover" | "inside">("all");
   const [marks, setMarks] = useState(false);
   const [accept, setAccept] = useState(false);
   const [error, setError] = useState("");
@@ -25,7 +27,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     let live = true;
     const book = currentBook();
-    const texts = book.pages.flatMap((p) => p.elements.flatMap(textsOf));
+    const texts = [...book.pages.flatMap((p) => p.elements.flatMap(textsOf)), ...[spineText(book.print, book.style)].filter((t) => t !== null)];
     void ensureFonts(texts).then(() => { if (live) setIssues(preflight(book, browserMetrics)); });
     return () => { live = false; };
   }, []);
@@ -41,7 +43,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     setError("");
     await saveNow();
     if (useEditor.getState().save !== "saved") return setError("Das Buch konnte nicht gespeichert werden.");
-    await api(base, { body: { layout, marks } }).then(() => setRound((r) => r + 1), (e: Error) => setError(e.message));
+    await api(base, { body: { layout, marks, part } }).then(() => setRound((r) => r + 1), (e: Error) => setError(e.message));
   }
   function jump(i: Issue) {
     useEditor.setState({ page: i.page ?? 0, selection: i.elementId ? [i.elementId] : [], cropping: null });
@@ -60,17 +62,20 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           <ul className="max-h-[50vh] space-y-1 overflow-y-auto" data-testid="issues">
             {issues?.map((i, n) => (
               <li key={n}><button disabled={i.page === null} data-code={i.code} className="w-full cursor-pointer rounded-md border border-line px-2.5 py-1.5 text-left hover:border-muted disabled:cursor-default" onClick={() => jump(i)}>
-                <b className={i.level === "error" ? "text-danger" : "text-warn"}>{i.level === "error" ? "Fehler" : "Hinweis"}{i.page !== null && `, Seite ${i.page + 1}`}</b> {i.message}
+                <b className={i.level === "error" ? "text-danger" : "text-warn"}>{i.level === "error" ? "Fehler" : "Hinweis"}{i.page !== null && `, ${pageLabel(print, i.page)}`}</b> {i.message}
               </button></li>
             ))}
           </ul>
         </section>
         <section className="space-y-3">
           <h3 className="font-semibold">PDF erzeugen</h3>
-          <p className="text-muted">{print.width} × {print.height} mm, {print.bleed} mm Beschnitt, {print.targetDpi} dpi, {print.colorMode === "cmyk" ? `CMYK (${icc ?? "kein Profil"})` : "sRGB"}. Änderbar unter „Druck“.</p>
+          <p className="text-muted">{print.width} × {print.height} mm, {print.bleed} mm Beschnitt{print.cover && `, Umschlag ${(2 * print.cover.width + print.cover.spine).toLocaleString("de-DE")} × ${print.cover.height} mm mit ${print.cover.bleed} mm Beschnitt`}, {print.targetDpi} dpi, {print.colorMode === "cmyk" ? `CMYK (${icc ?? "kein Profil"})` : "sRGB"}. Änderbar unter „Druck“.</p>
           <label className="block"><span className="label">Seitenaufbau</span>
             <select className="field" value={layout} onChange={(e) => setLayout(e.target.value as typeof layout)}><option value="pages">Einzelseiten</option><option value="spreads">Doppelseiten</option></select>
           </label>
+          {print.cover && <label className="block"><span className="label">Umfang</span>
+            <select className="field" value={part} onChange={(e) => setPart(e.target.value as typeof part)}><option value="all">Umschlag und Innenteil in einer Datei</option><option value="cover">Nur Umschlag</option><option value="inside">Nur Innenteil</option></select>
+          </label>}
           <label className="flex items-center gap-2"><input type="checkbox" className="accent-accent" checked={marks} onChange={(e) => setMarks(e.target.checked)} />Schnittmarken</label>
           {errors.length > 0 && <label className="flex items-center gap-2"><input type="checkbox" className="accent-accent" checked={accept} onChange={(e) => setAccept(e.target.checked)} />Trotz {errors.length} Fehlern exportieren</label>}
           <button className="btn btn-primary w-full" disabled={!issues || running || blocked || (errors.length > 0 && !accept)} onClick={() => void start()}>Export starten</button>

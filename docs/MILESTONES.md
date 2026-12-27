@@ -131,3 +131,15 @@ HEIF-Fotos mit HDR (PQ oder HLG) erschienen grau, weil Immichs Vorschau die HDR-
 - [x] Läuft im fertigen Build und im Container
 
 Belege: `hdr.test.ts`, `3-druck.spec.ts`, `ablauf.spec.ts`; am Testalbum per Sichtprüfung, auch gegen Vorschauen, die Immich selbst schon richtig umgerechnet hatte. HLG ist nur rechnerisch geprüft, dafür lag kein Foto vor. Der erste Aufruf dauert je HDR-Foto ein bis zwei Sekunden, danach kommt es aus dem Cache.
+
+### Nachtrag: Vorlagen der Druckerei und Umschlag
+
+- [x] Vorlage „WirmachenDruck: Hardcover A4 hoch, gerader Rücken“ setzt Maße, Beschnitt, Sicherheitslinien und CMYK; das Farbprofil wählt sie aus den hochgeladenen aus
+- [x] Bogenmaße und Sicherheitslinien entsprechen der PDF-Vorlage der Druckerei: Umschlag (460 + B) × 332 mm, Innenseiten 216 × 303 mm
+- [x] Titel, Buchrücken und Rückseite liegen auf einem Bogen; Text und Farbe des Rückens sind einstellbar, Elemente können über den Rücken laufen
+- [x] Ohne Bundstärke gibt es keinen Export
+- [x] Ein Formatwechsel legt den Umschlag an und löst ihn wieder auf, ohne Inhalte oder Doppelseiten zu verlieren
+- [x] Editor und PDF stimmen auf der Titelseite im Bildvergleich überein; das CMYK-PDF enthält kein RGB
+- [x] MCP kennt Umschlag und Vorlagen
+
+Belege: `cover.test.ts`, `8-umschlag.spec.ts`. Nicht geprüft: die Annahme durch die Druckerei und ein echter Druck.

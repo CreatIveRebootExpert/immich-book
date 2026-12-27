@@ -1,6 +1,8 @@
+import { spineColor, spineText } from "../book/cover";
+import { legible } from "../design/color";
 import { bleedRect, cropRect, pictureRect, ptToMm, type Guests, type Rect } from "../book/geometry";
 import { captionText } from "../book/parts";
-import type { Asset, Background, Effects, Element, OrnamentElement, Page, PhotoElement, PrintSettings, ShapeElement, TextElement } from "../book/types";
+import type { Asset, Background, Effects, Element, OrnamentElement, Page, PhotoElement, PrintSettings, ShapeElement, TextElement, BookStyle } from "../book/types";
 import { artOf } from "../design/ornaments";
 import { h, type Node } from "./nodes";
 import { patternPath } from "./patterns";
@@ -148,6 +150,27 @@ export function elementNode(el: Element, ctx: RenderContext): Node {
 
 /** Elemente der Gegenseite, die über den Falz hereinragen; eigene Kennungen, weil sie dort ein zweites Mal stehen */
 export const guestNode = (list: Element[], dx: number, ctx: RenderContext): Node => h("g", { transform: `translate(${n(dx)} 0)` }, list.map((el) => elementNode(el, { ...ctx, scope: `${ctx.scope}-n` })));
+
+/**
+ * Buchrücken zwischen Rück- und Titelseite, Ursprung an seiner linken Kante. Elemente, die über den Falz laufen, ziehen sich auch über ihn.
+ * `under` lässt die Farbe unter die Nachbarseiten reichen, damit an den Kanten kein Papier durchscheint.
+ */
+export function spineNodes(back: Page, front: Page, style: BookStyle, ctx: RenderContext, under = 0.3): Node[] {
+  const c = ctx.print.cover;
+  if (!c || c.spine <= 0) return [];
+  const id = `${ctx.scope}-spine`;
+  const area = bleedRect(ctx.print);
+  const fill = spineColor(ctx.print, front.background, style);
+  const plain = spineText(ctx.print, style);
+  // Die Titelfarbe des Stils gilt nur, solange sie auf dem Rücken lesbar ist.
+  const text = plain && { ...plain, color: legible(plain.color, { type: "color", color: fill }) };
+  const from = (p: Page, dx: number, side: "below" | "above") => { const list = p.elements.filter((e) => e.across === side); return list.length ? [guestNode(list, dx, { ...ctx, scope: id })] : []; };
+  return [
+    h("rect", { "data-spine": "", x: -under, y: area.y, width: c.spine + 2 * under, height: area.h, fill }),
+    h("defs", {}, [h("clipPath", { id }, [h("rect", { x: 0, y: area.y, width: c.spine, height: area.h })])]),
+    h("g", { "clip-path": `url(#${id})` }, [...from(back, -ctx.print.width, "below"), ...from(front, c.spine, "below"), ...from(back, -ctx.print.width, "above"), ...from(front, c.spine, "above"), ...(text ? [elementNode(text, ctx)] : [])]),
+  ];
+}
 
 function paperNodes(page: Page, ctx: RenderContext): Node[] {
   const area = bleedRect(ctx.print);

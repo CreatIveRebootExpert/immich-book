@@ -45,7 +45,7 @@ export function DesignList() {
   const page = useEditor((s) => s.page);
   const [busy, setBusy] = useState(false);
   const reason = (d: Design): string | null => {
-    const at = designPages(d, doc.pages.length, page);
+    const at = designPages(d, doc.pages.length, page, !!doc.print.cover);
     if (!at) return "braucht eine Doppelseite";
     if (at.some((i) => doc.pages[i].locked)) return "Seite gesperrt";
     const n = at.flatMap((i) => doc.pages[i].elements).filter((e) => e.type === "photo" && e.assetId).length;

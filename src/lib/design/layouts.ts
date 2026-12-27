@@ -1,4 +1,4 @@
-import { bleedRect, pageSide, pictureRect, ptToMm, safeRect, type Rect, type Side } from "../book/geometry";
+import { bleedRect, pageSide, pictureRect, ptToMm, safeRect, type Rect, type Side, pagePrint } from "../book/geometry";
 import { NO_EFFECTS, PHOTO_DEFAULTS, POLAROID } from "../book/schema";
 import type { Asset, Background, BookStyle, Element, OrnamentElement, Page, PhotoElement, PrintSettings, TextElement, TextRole } from "../book/types";
 import { smartCrop } from "../layout/solver";
@@ -187,16 +187,16 @@ export function buildDesign(o: DesignInput): { left: Element[]; right: Element[]
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /** Seiten, die eine Gestaltung an dieser Stelle belegt; null, wenn hier keine Doppelseite liegt. */
-export function designPages(design: Design, count: number, index: number): number[] | null {
+export function designPages(design: Design, count: number, index: number, cover = false): number[] | null {
   if (!design.spread) return [index];
   const left = pageSide(index) === "left" ? index : index - 1;
-  return left < 1 || left + 1 >= count ? null : [left, left + 1];
+  return left < (cover ? 3 : 1) || left + 1 >= count ? null : [left, left + 1];
 }
 /** Belegt die Seiten neu; ihr bisheriger Inhalt entfällt. */
 export function placeDesign(book: { pages: Page[]; print: PrintSettings; style: BookStyle }, index: number, o: Pick<DesignInput, "design" | "photos" | "texts" | "makeId" | "metrics" | "samples">): { pages: Page[]; tight: TextRole[] } {
-  const at = designPages(o.design, book.pages.length, index);
+  const at = designPages(o.design, book.pages.length, index, !!book.print.cover);
   if (!at) throw new Error("Hier liegt keine Doppelseite.");
-  const d = buildDesign({ ...o, print: book.print, style: book.style, side: pageSide(index) });
+  const d = buildDesign({ ...o, print: pagePrint(book.print, index), style: book.style, side: pageSide(index) });
   const pages = [...book.pages];
   at.forEach((i, n) => { pages[i] = { ...pages[i], background: { ...d.background }, elements: at.length === 2 && n === 0 ? d.left : d.right }; });
   return { pages, tight: d.tight };

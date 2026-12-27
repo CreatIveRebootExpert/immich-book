@@ -1,5 +1,6 @@
-import { bleedRect, bounds, contains, distance, effectiveDpi, faceOnPage, gutterRect, overlaps, pageSide, safeRect } from "../book/geometry";
+import { bleedRect, bounds, contains, coverPages, distance, effectiveDpi, faceOnPage, gutterRect, overlaps, pagePrint, pageSide, pitch, safeRect } from "../book/geometry";
 import type { Book, PhotoElement } from "../book/types";
+import { spineText } from "../book/cover";
 import { textsOf } from "../book/parts";
 import { artOf } from "../design/ornaments";
 import { layoutText, type GetMetrics } from "../render/text";
@@ -10,13 +11,25 @@ export type Issue = { level: "error" | "warn"; code: string; page: number | null
 const loose = (e: PhotoElement) => !!e.polaroid && e.rotation !== 0;
 
 export function preflight(book: Book, metrics: GetMetrics): Issue[] {
-  const { print } = book;
+  const { print: whole } = book;
   const out: Issue[] = [];
-  const trim = { x: 0, y: 0, w: print.width, h: print.height };
-  if (book.pages.length % print.pageMultiple) out.push({ level: "error", code: "page-count", page: null, message: `Die Seitenzahl ${book.pages.length} ist kein Vielfaches von ${print.pageMultiple}.` });
-  if (print.colorMode === "cmyk" && !print.iccProfileId) out.push({ level: "error", code: "no-profile", page: null, message: "Für CMYK ist kein Farbprofil gewählt." });
+  const count = book.pages.length - coverPages(whole);
+  if (count % whole.pageMultiple) out.push({ level: "error", code: "page-count", page: null, message: `Die Seitenzahl ${count} ist kein Vielfaches von ${whole.pageMultiple}.` });
+  if (whole.colorMode === "cmyk" && !whole.iccProfileId) out.push({ level: "error", code: "no-profile", page: null, message: "Für CMYK ist kein Farbprofil gewählt." });
+
+  if (whole.cover && !whole.cover.spine) out.push({ level: "error", code: "spine", page: null, message: "Die Bundstärke fehlt. Die Druckerei nennt sie passend zu Seitenzahl und Papier; einzutragen unter „Druck“." });
+  const back = spineText(whole, book.style);
+  if (back) {
+    const face = metrics(back.font, back.bold, back.italic);
+    if (whole.cover!.spine < 6) out.push({ level: "warn", code: "spine-text", page: null, message: "Der Buchrücken ist für einen Text sehr schmal." });
+    if (face && layoutText(back, face).overflow) out.push({ level: "error", code: "spine-text", page: null, message: "Der Rückentext passt nicht auf den Buchrücken." });
+    const missing = face?.missing?.(back.text) ?? [];
+    if (missing.length) out.push({ level: "error", code: "glyph", page: null, message: `Der Schrift „${back.font}“ fehlen Zeichen für den Buchrücken: ${missing.slice(0, 8).join(" ")}` });
+  }
 
   book.pages.forEach((page, index) => {
+    const print = pagePrint(whole, index);
+    const trim = { x: 0, y: 0, w: print.width, h: print.height };
     const side = pageSide(index);
     const add = (level: Issue["level"], code: string, message: string, elementId?: string) => out.push({ level, code, page: index, elementId, message });
     if (!page.elements.length && page.background.type !== "photo") add("warn", "empty-page", "Die Seite ist leer.");
@@ -59,7 +72,7 @@ export function preflight(book: Book, metrics: GetMetrics): Issue[] {
         const on = faceOnPage(f, asset, el);
         if (!on) continue;
         if (print.gutter > 0 && overlaps(on, gutterRect(print, side))) { add("warn", "face-gutter", `Ein Gesicht${f.name ? ` (${f.name})` : ""} liegt im Falz.`, el.id); break; }
-        const sheet = el.across === "no" ? trim : side === "left" ? { ...trim, w: 2 * trim.w } : { ...trim, x: -trim.w, w: 2 * trim.w };
+        const sheet = el.across === "no" ? trim : side === "left" ? { ...trim, w: pitch(print) + trim.w } : { ...trim, x: -pitch(print), w: pitch(print) + trim.w };
         if (!contains(sheet, on)) { add("warn", "face-trim", `Ein Gesicht${f.name ? ` (${f.name})` : ""} wird angeschnitten.`, el.id); break; }
       }
       checkBleed("Ein Foto");

@@ -1,6 +1,7 @@
 "use client";
+import { pageLabel } from "@/lib/book/cover";
 import { useState } from "react";
-import { pageSide } from "@/lib/book/geometry";
+import { pageSide, coverPages, pagePrint } from "@/lib/book/geometry";
 import type { Asset, Page } from "@/lib/book/types";
 import { api } from "@/lib/fetcher";
 import { autoLayout } from "@/lib/layout/solver";
@@ -37,7 +38,7 @@ export function AutoDialog({ onClose }: { onClose: () => void }) {
     <Dialog title="Automatisch anordnen" onClose={onClose}>
       <section className="space-y-3">
         <h3 className="font-semibold">Ohne KI</h3>
-        <p className="text-muted">Verteilt alle Fotos des Albums nach Aufnahmezeit auf {doc.pages.length} Seiten. Gesperrte Seiten bleiben unverändert.</p>
+        <p className="text-muted">Verteilt alle Fotos des Albums nach Aufnahmezeit auf {doc.pages.length - coverPages(doc.print)} Seiten{doc.print.cover && " und den Titel"}. Gesperrte Seiten bleiben unverändert.</p>
         <button className="btn btn-primary" disabled={!!busy} onClick={() => void rules()}>{busy || "Ganzes Buch anordnen"}</button>
       </section>
       {error && <p role="alert" className="mt-3 text-danger">{error}</p>}
@@ -54,7 +55,7 @@ export function ProposalView({ proposal, onBack, onClose }: { proposal: Proposal
     <Dialog title="Vorschlag" onClose={onClose} wide>
       <p className="mb-3">{proposal.note}</p>
       <ul className="mb-4 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3" data-testid="proposal">
-        {changed.map(({ p, i }) => <li key={p.id}><div className="overflow-hidden rounded border border-line"><div className="w-full"><MiniPage page={p} side={pageSide(i)} print={doc.print} assets={assets} scope="v" /></div></div><span className="text-xs text-muted">Seite {i + 1}</span></li>)}
+        {changed.map(({ p, i }) => <li key={p.id}><div className="overflow-hidden rounded border border-line"><div className="w-full"><MiniPage page={p} side={pageSide(i)} print={pagePrint(doc.print, i)} assets={assets} scope="v" /></div></div><span className="text-xs text-muted">{pageLabel(doc.print, i)}</span></li>)}
       </ul>
       <div className="sticky bottom-0 flex gap-2 bg-panel py-2">
         <button className="btn btn-primary" onClick={() => { change((d) => { d.pages = proposal.pages; }); select([]); onClose(); }}>Übernehmen</button>

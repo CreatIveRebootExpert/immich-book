@@ -1,3 +1,4 @@
+import { coverPages } from "@/lib/book/geometry";
 import Link from "next/link";
 import { DeleteProject } from "@/components/DeleteProject";
 import { Header } from "@/components/Header";
@@ -29,7 +30,7 @@ export default async function HomePage() {
             return (
               <li key={p.id} className="card flex flex-wrap items-center gap-3 px-4 py-3">
                 <Link href={`/projects/${p.id}`} className="font-semibold hover:underline">{p.title}</Link>
-                <span className="text-muted">{print.width} × {print.height} mm, {pages.length} Seiten, geändert {p.updatedAt.toLocaleDateString("de-DE")}</span>
+                <span className="text-muted">{print.width} × {print.height} mm, {pages.length - coverPages(print)} Seiten{print.cover && " mit Umschlag"}, geändert {p.updatedAt.toLocaleDateString("de-DE")}</span>
                 <span className="ml-auto"><DeleteProject id={p.id} /></span>
               </li>
             );

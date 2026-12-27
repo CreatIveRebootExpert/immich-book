@@ -131,6 +131,15 @@ export type Background = z.infer<typeof backgroundSchema>;
 export const pageSchema = z.object({ id, background: backgroundSchema, elements: z.array(elementSchema).max(100), locked: z.boolean().default(false) });
 export type Page = z.infer<typeof pageSchema>;
 
+/** Umschlag als eigener Bogen: Rückseite, Buchrücken und Titelseite. Maße je Deckel, `spine` ist die Bundstärke. */
+export const coverSchema = z.object({
+  width: z.number().min(50, "Der Umschlag muss mindestens 50 mm breit sein.").max(1000), height: z.number().min(50, "Der Umschlag muss mindestens 50 mm hoch sein.").max(1000),
+  bleed: z.number().min(0).max(40, "Mehr als 40 mm Beschnitt sind am Umschlag nicht vorgesehen."), safe: z.number().min(0).max(50), gutter: z.number().min(0).max(50),
+  spine: z.number().min(0, "Der Buchrücken darf nicht negativ sein.").max(100, "Mehr als 100 mm Buchrücken sind nicht vorgesehen."),
+  spineText: z.string().max(120).default(""), spineColor: color.nullable().default(null),
+});
+export type Cover = z.infer<typeof coverSchema>;
+
 export const printSchema = z
   .object({
     width: z.number().min(50, "Die Seite muss mindestens 50 mm breit sein.").max(1000, "Die Seite darf höchstens 1000 mm breit sein."),
@@ -144,11 +153,14 @@ export const printSchema = z
     colorMode: z.enum(["srgb", "cmyk"]),
     iccProfileId: z.string().max(64).nullable(),
     pageMultiple: z.union([z.literal(2), z.literal(4), z.literal(8)]).default(2),
+    cover: coverSchema.nullable().default(null),
   })
   .superRefine((p, ctx) => {
     const short = Math.min(p.width, p.height);
     if (2 * p.safe + 20 > short) ctx.addIssue({ code: "custom", path: ["safe"], message: "Der Sicherheitsabstand lässt auf der Seite weniger als 20 mm Platz." });
     if (p.safe + Math.max(p.safe, p.gutter) + 20 > p.width) ctx.addIssue({ code: "custom", path: ["gutter"], message: "Falzzone und Sicherheitsabstand lassen weniger als 20 mm Breite übrig." });
+    const c = p.cover;
+    if (c && (2 * c.safe + 20 > c.height || c.safe + Math.max(c.safe, c.gutter) + 20 > c.width)) ctx.addIssue({ code: "custom", path: ["cover"], message: "Die Abstände lassen auf dem Umschlag weniger als 20 mm Platz." });
     if (p.minDpi > p.targetDpi) ctx.addIssue({ code: "custom", path: ["minDpi"], message: "Die Warnschwelle darf nicht über der Zielauflösung liegen." });
   });
 export type PrintSettings = z.infer<typeof printSchema>;
@@ -166,7 +178,7 @@ export type Asset = z.infer<typeof assetSchema>;
 export const bookSchema = z.object({
   version: z.literal(1),
   print: printSchema,
-  pages: z.array(pageSchema).min(2, "Ein Buch braucht mindestens 2 Seiten.").max(300, "Mehr als 300 Seiten sind nicht vorgesehen."),
+  pages: z.array(pageSchema).min(2, "Ein Buch braucht mindestens 2 Seiten.").max(302, "Mehr als 300 Seiten sind nicht vorgesehen."),
   assets: z.record(z.string(), assetSchema),
   style: styleSchema.default(() => structuredClone(STYLES[0].value)),
 });

@@ -6,6 +6,7 @@ Next.js 16, React 19, Prisma/SQLite, sharp, Playwright-Chromium, Ghostscript. Ob
 
 - `npm run check` (Lint, Typen, Unit-Tests), `npm run test:e2e` (baut und testet gegen Nachbauten von Immich und Claude), `npm run test:docker` (Gesamtablauf im Container). Ergebnisse stehen in `docs/MILESTONES.md`.
 - **Eine Darstellung:** `src/lib/render/*` erzeugt aus einer Buchseite (Millimeter) neutrale Knoten. Editor und PDF nutzen dieselben. Neue Elemente oder Eigenschaften nur dort ergänzen, nie doppelt.
+- **Umschlag** (`print.cover`, `src/lib/book/cover.ts`): Seite 0 ist der Titel, Seite 1 die Rückseite, ab Index 2 der Innenteil. Maße einer Seite immer über `pagePrint(print, index)`, Namen über `pageLabel`, Formatwechsel über `reformat`. Druckereivorlagen stehen in `PRINT_TEMPLATES`.
 - **Text** bricht `layoutText` mit fontkit-Metriken um, nicht der Browser.
 - **Gestaltung** (`src/lib/design/*`): Farben und Schriften kommen aus dem Buchstil über Textrollen, Ornamente aus `ornaments.ts`. Fremde SVG nur über `svg.ts`.
 - **Effekte** rechnet nur `src/lib/imaging/pipeline.ts`; Radien sind relativ zur Bildgröße.

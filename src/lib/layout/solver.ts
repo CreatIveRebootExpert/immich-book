@@ -1,4 +1,4 @@
-import { bleedRect, contains, cropRect, faceOnPage, gutterRect, overlaps, pageSide, safeRect, type Rect, type Side } from "../book/geometry";
+import { bleedRect, contains, cropRect, faceOnPage, gutterRect, overlaps, pageSide, safeRect, type Rect, type Side, pagePrint } from "../book/geometry";
 import { NO_EFFECTS, PHOTO_DEFAULTS, TEXT_DEFAULTS } from "../book/schema";
 import type { Asset, BookStyle, Crop, Element, Face, Page, PhotoElement, PrintSettings, TextElement } from "../book/types";
 import { styleTexts } from "../design/apply";
@@ -184,12 +184,12 @@ export function autoLayout(o: { pages: Page[]; photos: Asset[]; print: PrintSett
   const sorted = withoutDuplicates([...o.photos]).sort((a, b) => a.takenAt.localeCompare(b.takenAt));
   const onLocked = new Set(o.pages.filter((p) => p.locked).flatMap((p) => p.elements.map((e) => (e.type === "photo" ? e.assetId : null))));
   let photos = sorted.filter((p) => !onLocked.has(p.id));
-  const open = o.pages.map((p, index) => ({ p, index })).filter((x) => !x.p.locked);
+  const open = o.pages.map((p, index) => ({ p, index })).filter((x) => !x.p.locked && !(o.print.cover && x.index === 1)); // Die Rückseite gestaltet der Mensch
   const result = [...o.pages];
   const put = (index: number, list: Asset[], content: PageContent, avoid?: string) => {
-    const [template] = rankTemplates(list, o.print, pageSide(index), content, avoid);
+    const [template] = rankTemplates(list, pagePrint(o.print, index), pageSide(index), content, avoid);
     const page = o.pages[index];
-    result[index] = { ...page, elements: styleTexts(applyTemplate({ template, photos: list, print: o.print, side: pageSide(index), makeId: o.makeId, ...content }).elements, o.style, page.background) };
+    result[index] = { ...page, elements: styleTexts(applyTemplate({ template, photos: list, print: pagePrint(o.print, index), side: pageSide(index), makeId: o.makeId, ...content }).elements, o.style, page.background) };
     return template.id;
   };
   if (open.length > 1 && open[0].index === 0 && photos.length) {

@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { bleedRect, bounds, cropRect, facingIndex, gutterRect, overlaps, pageSide, pictureRect, safeRect, spreads, type Rect } from "@/lib/book/geometry";
+import { bleedRect, bounds, coverPages, cropRect, facingIndex, gutterRect, overlaps, pagePrint, pageSide, pictureRect, pitch, safeRect, spreads, type Rect } from "@/lib/book/geometry";
 import { resize, snapDelta, snapLines, type Guides, type Handle } from "@/lib/book/snap";
 import type { Element, PhotoElement } from "@/lib/book/types";
 import type { Photo } from "@/lib/immich/types";
-import { PageLayer } from "../render/PageLayer";
+import { PageLayer, SpineLayer } from "../render/PageLayer";
 import { placePhoto } from "./actions";
 import { begin, cancelGesture, change, commit, edit, select, selected, useEditor } from "./store";
 
@@ -46,13 +46,15 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
     return () => o.disconnect();
   }, []);
 
-  const { print } = doc;
-  const spread = useMemo(() => spreads(doc.pages.length).find((s) => s.includes(active)) ?? [null, 0], [doc.pages.length, active]);
+  const cover = !!doc.print.cover;
+  const print = pagePrint(doc.print, active);
+  const step = pitch(print);
+  const spread = useMemo(() => spreads(doc.pages.length, cover).find((s) => s.includes(active)) ?? [null, 0], [doc.pages.length, active, cover]);
   const margin = view.bleed ? print.bleed + 4 : 4;
-  const area = { x: -margin, y: -margin, w: 2 * print.width + 2 * margin, h: print.height + 2 * margin };
+  const area = { x: -margin, y: -margin, w: step + print.width + 2 * margin, h: print.height + 2 * margin };
   const scale = Math.max(0.2, Math.min((room.w - 24) / area.w, (room.h - 24) / area.h)) * view.zoom;
   const px = 1 / scale;
-  const offset = (page: number) => (pageSide(page) === "right" ? print.width : 0);
+  const offset = (page: number) => (pageSide(page) === "right" ? step : 0);
   const chosen = selected({ doc, page: active, selection });
   const locked = doc.pages[active]?.locked;
   const single = chosen.length === 1 ? chosen[0] : null;
@@ -63,7 +65,7 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
   }
   const pageAt = (e: { clientX: number; clientY: number }) => {
     const x = point(e, 1).x;
-    const p = x < print.width ? spread[0] : spread[1];
+    const p = x < (step + print.width) / 2 ? spread[0] : spread[1];
     return p ?? spread[0] ?? spread[1] ?? 0;
   };
   const lines = (page: number, skip: string[]) => snapLines(print, pageSide(page), doc.pages[page].elements.filter((e) => !skip.includes(e.id)).map(bounds));
@@ -177,9 +179,9 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
       const other = spread[0] === active ? spread[1] : spread[0];
       const now = useEditor.getState().doc.pages[active].elements.filter((el) => g.items.has(el.id));
       const mid = now.reduce((s, el) => s + el.x + el.w / 2, 0) / now.length;
-      const crossed = pageSide(active) === "left" ? mid > print.width : mid < 0;
+      const crossed = pageSide(active) === "left" ? mid > (step + print.width) / 2 : mid < (print.width - step) / 2;
       if (other !== null && crossed && !doc.pages[other].locked) {
-        const shift = pageSide(active) === "left" ? -print.width : print.width;
+        const shift = pageSide(active) === "left" ? -step : step;
         change((d) => {
           const from = d.pages[active];
           const list = from.elements.filter((el) => g.items.has(el.id));
@@ -236,15 +238,21 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
   return (
     <div ref={box} className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-[#d9d6cf]">
       <div className="flex min-h-full min-w-full items-center justify-center" style={{ width: "max-content" }}>
-        <svg ref={svg} role="application" aria-label={`Seiten ${pages.map((p) => p + 1).sort((a, b) => a - b).join(" und ")}`} width={area.w * scale} height={area.h * scale} viewBox={`${area.x} ${area.y} ${area.w} ${area.h}`}
+        <svg ref={svg} role="application" aria-label={cover && active < 2 ? "Umschlag" : `Seiten ${pages.map((p) => p + 1 - coverPages(doc.print)).sort((a, b) => a - b).join(" und ")}`} width={area.w * scale} height={area.h * scale} viewBox={`${area.x} ${area.y} ${area.w} ${area.h}`}
           className={`block touch-none ${drop ? "outline-2 outline-accent" : ""}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={double}
           onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); setDrop(true); } }} onDragLeave={() => setDrop(false)} onDrop={dropped}>
+          {step > print.width && (
+            <g transform={`translate(${print.width} 0)`}>
+              <SpineLayer back={doc.pages[1]} front={doc.pages[0]} style={doc.style} print={print} assets={assets} size="medium" scope="m" />
+              {view.guides && <rect data-guide="spine" x={0} y={view.bleed ? -print.bleed : 0} width={step - print.width} height={print.height + (view.bleed ? 2 * print.bleed : 0)} fill="none" stroke="#a8322a" strokeOpacity="0.5" strokeWidth={px} pointerEvents="none" />}
+            </g>
+          )}
           {pages.map((i) => {
             const page = doc.pages[i];
             const s = safeRect(print, pageSide(i));
             const g = gutterRect(print, pageSide(i));
             // Beim Ziehen ist die aktive Seite nicht beschnitten; ein zweites Abbild auf der Gegenseite würde doppelt decken.
-            const facing = moving && i !== active ? null : doc.pages[facingIndex(doc.pages.length, i) ?? -1];
+            const facing = moving && i !== active ? null : doc.pages[facingIndex(doc.pages.length, i, cover) ?? -1];
             const line = { fill: "none", strokeWidth: px, pointerEvents: "none" as const };
             return (
               <g key={page.id} transform={`translate(${offset(i)} 0)`} data-page={i}>
@@ -266,7 +274,7 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
           })}
           <g transform={`translate(${offset(active)} 0)`}>
             {[...guides.x].map((x) => <line key={`x${x}`} x1={x} x2={x} y1={area.y} y2={area.y + area.h} stroke="#d0357e" strokeWidth={px} pointerEvents="none" />)}
-            {[...guides.y].map((y) => <line key={`y${y}`} y1={y} y2={y} x1={-print.width} x2={print.width * 2} stroke="#d0357e" strokeWidth={px} pointerEvents="none" />)}
+            {[...guides.y].map((y) => <line key={`y${y}`} y1={y} y2={y} x1={-step} x2={step + print.width} stroke="#d0357e" strokeWidth={px} pointerEvents="none" />)}
             {chosen.map((el) => (
               <g key={el.id} transform={`rotate(${el.rotation} ${el.x + el.w / 2} ${el.y + el.h / 2})`} data-selected={el.id}>
                 <rect x={el.x} y={el.y} width={el.w} height={el.h} fill="none" stroke={cropping === el.id ? "#d0357e" : "#1f6f64"} strokeWidth={2 * px} pointerEvents="none" />

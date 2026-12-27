@@ -1,4 +1,5 @@
-import { bounds, bleedRect, cropRect, pageSide, pictureRect, safeRect, type Rect } from "@/lib/book/geometry";
+import { wholeCover } from "@/lib/book/cover";
+import { bounds, bleedRect, cropRect, pageSide, pictureRect, safeRect, type Rect, coverPages, pagePrint } from "@/lib/book/geometry";
 import { NO_EFFECTS, PHOTO_DEFAULTS, TEXT_DEFAULTS } from "@/lib/book/schema";
 import type { Asset, Background, BookStyle, Element, OrnamentElement, PhotoElement, ShapeElement, TextElement, TextRole } from "@/lib/book/types";
 import { emptyPage } from "@/lib/book/presets";
@@ -12,6 +13,9 @@ import { smartCrop, textElement } from "@/lib/layout/solver";
 import { slots, type Template } from "@/lib/layout/templates";
 import { applyTemplate } from "@/lib/layout/solver";
 import { change, edit, makeId, rememberAsset, select, selected, useEditor } from "./store";
+
+/** Druckvorgaben der aktiven Seite */
+const here = () => pagePrint(get().doc.print, get().page);
 
 const get = useEditor.getState;
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -31,11 +35,11 @@ function insert(el: Element, page = get().page) {
   select([el.id], page);
 }
 const centered = (w: number, h: number): Rect => {
-  const s = safeRect(get().doc.print, pageSide(get().page));
+  const s = safeRect(here(), pageSide(get().page));
   return { x: s.x + (s.w - w) / 2, y: s.y + (s.h - h) / 2, w, h };
 };
-export const addText = () => { const s = safeRect(get().doc.print, pageSide(get().page)); insert(newText(centered(s.w * 0.6, Math.min(24, s.h * 0.2)))); };
-export const addFrame = () => { const s = safeRect(get().doc.print, pageSide(get().page)); insert(newPhoto(centered(s.w * 0.5, s.w * 0.36), null)); };
+export const addText = () => { const s = safeRect(here(), pageSide(get().page)); insert(newText(centered(s.w * 0.6, Math.min(24, s.h * 0.2)))); };
+export const addFrame = () => { const s = safeRect(here(), pageSide(get().page)); insert(newPhoto(centered(s.w * 0.5, s.w * 0.36), null)); };
 
 /** Setzt ein Foto in den angegebenen oder ausgewählten Rahmen, sonst als neues Element auf die Seite. */
 export function placePhoto(photo: Photo, at?: { page: number; x: number; y: number; frame: string | null }) {
@@ -49,7 +53,7 @@ export function placePhoto(photo: Photo, at?: { page: number; x: number; y: numb
     edit([frame.id], (e) => { if (e.type === "photo") { e.assetId = asset.id; e.crop = smartCrop(asset, pictureRect(e)); } });
     return select([frame.id], page);
   }
-  const s = safeRect(get().doc.print, pageSide(page));
+  const s = safeRect(pagePrint(get().doc.print, page), pageSide(page));
   const k = Math.min((s.w * 0.55) / asset.width, (s.h * 0.55) / asset.height);
   const w = asset.width * k;
   const h = asset.height * k;
@@ -96,7 +100,7 @@ export function align(to: Align) {
   if (!els.length) return;
   const boxes = els.map(bounds);
   const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
-  const area = els.length > 1 ? { x: x0, y: y0, w: Math.max(...boxes.map((b) => b.x + b.w)) - x0, h: Math.max(...boxes.map((b) => b.y + b.h)) - y0 } : safeRect(get().doc.print, pageSide(get().page));
+  const area = els.length > 1 ? { x: x0, y: y0, w: Math.max(...boxes.map((b) => b.x + b.w)) - x0, h: Math.max(...boxes.map((b) => b.y + b.h)) - y0 } : safeRect(here(), pageSide(get().page));
   edit(get().selection, (e) => {
     const b = bounds(e);
     if (to === "left") e.x += area.x - b.x;
@@ -121,14 +125,31 @@ export function distribute(axis: "x" | "y") {
   edit(get().selection, (e) => { e[axis] = r2(e[axis] + shift.get(e.id)!); });
 }
 
+/** Am Umschlag läuft ein einziger Rahmen über Rückseite, Buchrücken und Titel. */
+function spanCover(id: string) {
+  const { doc, page, assets } = get();
+  const el = doc.pages[page].elements.find((e) => e.id === id);
+  if (el?.type !== "photo" || !el.assetId || doc.pages[0].locked || doc.pages[1].locked) return;
+  const area = wholeCover(doc.print);
+  const asset = assets[el.assetId];
+  const whole: PhotoElement = { ...newPhoto(area, asset), effects: { ...el.effects }, crop: smartCrop(asset, area), across: "below" };
+  change((d) => {
+    for (const q of [d.pages[0], d.pages[1]]) q.elements = q.elements.filter((e) => e.id !== id);
+    d.pages[0].elements.unshift(whole);
+  });
+  select([whole.id], 0);
+}
+
 /** Legt ein Foto über beide Seiten: zwei Rahmen mit aneinander anschließenden Ausschnitten. */
 export function spanSpread(id: string) {
   const { doc, page, assets } = get();
   const el = doc.pages[page].elements.find((e) => e.id === id);
+  const cover = !!doc.print.cover;
+  if (cover && page < 2) return spanCover(id);
   const left = pageSide(page) === "left" ? page : page - 1;
-  if (el?.type !== "photo" || !el.assetId || left < 0 || !doc.pages[left + 1] || doc.pages[left].locked || doc.pages[left + 1].locked) return;
+  if (el?.type !== "photo" || !el.assetId || left < (cover ? 3 : 0) || !doc.pages[left + 1] || doc.pages[left].locked || doc.pages[left + 1].locked) return;
   const asset = assets[el.assetId];
-  const p = doc.print;
+  const p = pagePrint(doc.print, page);
   const area = bleedRect(p);
   const total = { w: 2 * p.width + 2 * p.bleed, h: area.h };
   const whole = cropRect(asset, total, smartCrop(asset, total));
@@ -157,7 +178,7 @@ export function applyTemplateToPage(template: Template) {
   const decoration = old.filter((e) => e.type === "shape" || e.type === "ornament");
   if (photos.length > template.photos) return;
   const list = [...photos.map((e) => assets[e.assetId!]), ...Array.from({ length: template.photos - photos.length }, (_, i) => BLANK(i))];
-  const { elements } = applyTemplate({ template, photos: list, print: doc.print, side: pageSide(page), makeId });
+  const { elements } = applyTemplate({ template, photos: list, print: pagePrint(doc.print, page), side: pageSide(page), makeId });
   const pool = [...photos];
   const next: Element[] = elements.map((e) => {
     if (e.type !== "photo") return e;
@@ -166,7 +187,7 @@ export function applyTemplateToPage(template: Template) {
     const kept = { ...e, effects: from.effects, radius: from.radius, border: from.border, polaroid: from.polaroid, caption: from.caption, shadow: from.shadow };
     return from.polaroid ? { ...kept, crop: smartCrop(assets[from.assetId!], pictureRect(kept)) } : kept;
   });
-  const s = slots(template, safeRect(doc.print, pageSide(page)), doc.print.minGap, list.map((p) => p.width / p.height));
+  const s = slots(template, safeRect(pagePrint(doc.print, page), pageSide(page)), doc.print.minGap, list.map((p) => p.width / p.height));
   s.texts.forEach((t, i) => {
     const from = texts[i];
     if (from?.type === "text") next.push({ ...from, x: r2(t.rect.x), y: r2(t.rect.y), w: r2(t.rect.w), h: r2(t.rect.h), rotation: 0 });
@@ -184,16 +205,18 @@ export function setBackground(bg: Background, everywhere: boolean) {
 /** Seiten entstehen und verschwinden paarweise, damit links und rechts erhalten bleiben. */
 export function addPages(after: number) {
   const n = get().doc.print.pageMultiple;
-  if (get().doc.pages.length + n > 300) return;
-  const at = pageSide(after) === "left" ? Math.min(after + 2, get().doc.pages.length) : after + 1;
+  const c = coverPages(get().doc.print);
+  if (get().doc.pages.length - c + n > 300) return;
+  const at = after < c ? c : pageSide(after) === "left" ? Math.min(after + 2, get().doc.pages.length) : after + 1;
   change((d) => { d.pages.splice(at, 0, ...Array.from({ length: n }, () => emptyPage(makeId()))); });
   useEditor.setState({ page: at, selection: [], cropping: null });
 }
 export function deletePages(at: number) {
   const { doc } = get();
   const n = doc.print.pageMultiple;
-  if (doc.pages.length - n < 2) return;
-  const start = Math.min(pageSide(at) === "right" ? Math.max(0, at - 1) : at, doc.pages.length - n);
+  const c = coverPages(doc.print);
+  if (at < c || doc.pages.length - n < c + 2) return;
+  const start = Math.min(pageSide(at) === "right" ? Math.max(c, at - 1) : at, doc.pages.length - n);
   if (doc.pages.slice(start, start + n).some((p) => p.locked)) return;
   change((d) => { d.pages.splice(start, n); });
   useEditor.setState({ page: Math.min(start, doc.pages.length - n - 1), selection: [], cropping: null });
@@ -202,7 +225,8 @@ export function moveSpread(at: number, dir: -1 | 1) {
   const { doc } = get();
   const left = pageSide(at) === "left" ? at : at - 1;
   const target = left + 2 * dir;
-  if (left < 1 || target < 1 || Math.max(left, target) + 1 >= doc.pages.length) return;
+  const first = coverPages(doc.print) + 1;
+  if (left < first || target < first || Math.max(left, target) + 1 >= doc.pages.length) return;
   change((d) => { const pair = d.pages.splice(left, 2); d.pages.splice(target, 0, ...pair); });
   useEditor.setState({ page: target, selection: [], cropping: null });
 }
@@ -216,7 +240,7 @@ export const addShape = (shape: ShapeElement["shape"]) => {
 export function addOrnament(ornament: string, art: Art | null = null) {
   const size = artOf({ ornament, art });
   if (!size) return;
-  const k = (get().doc.print.width * 0.4) / Math.max(size.w, size.h);
+  const k = (here().width * 0.4) / Math.max(size.w, size.h);
   const r = centered(Math.max(1, r2(size.w * k)), Math.max(1, r2(size.h * k)));
   insert({ ...r, x: r2(r.x), y: r2(r.y), id: makeId(), type: "ornament", ornament, art, rotation: 0, opacity: 1, across: "no", color: get().doc.style.colors.ornament, flip: false } satisfies OrnamentElement);
 }
@@ -233,7 +257,7 @@ export const setPolaroid = (id: string, on: boolean) => edit([id], (e) => {
 export async function applyDesign(design: Design) {
   await ensureFonts(styleFonts(get().doc.style));
   const { doc, page, assets } = get();
-  const at = designPages(design, doc.pages.length, page);
+  const at = designPages(design, doc.pages.length, page, !!doc.print.cover);
   if (!at || at.some((i) => doc.pages[i].locked)) return;
   const old = at.flatMap((i) => doc.pages[i].elements);
   const photos = old.filter((e): e is PhotoElement => e.type === "photo" && !!e.assetId && !!assets[e.assetId]);

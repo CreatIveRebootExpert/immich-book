@@ -75,11 +75,11 @@ describe("Falz", () => {
     book.assets[a.id] = a;
     book.pages[1].elements = [{ ...PHOTO_DEFAULTS, border: { ...PHOTO_DEFAULTS.border }, id: "x", type: "photo", x: 150, y: 20, w: 120, h: 80, assetId: a.id, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: NO_EFFECTS, across: "below" }];
     const ctx = { print: book.print, assets: book.assets, image: () => ({ href: "bild" }), metrics, scope: "t" };
-    const svg = (i: number) => pageNodes(book.pages[i], ctx, guestsOf(book.pages, i, 210)).map(toSvgString).join("");
+    const svg = (i: number) => pageNodes(book.pages[i], ctx, guestsOf(book.pages, i, book.print)).map(toSvgString).join("");
     expect(svg(2)).toContain("translate(-210 0)");
     expect(svg(2)).toContain('href="bild"');
     expect(svg(3)).not.toContain("bild");
-    expect(guestsOf(book.pages, 0, 210)).toBeNull();
+    expect(guestsOf(book.pages, 0, book.print)).toBeNull();
     const ids = [...buildSheets(book, { layout: "spreads", marks: false }, metrics, ctx.image).map((s) => s.svg).join("").matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
     expect(new Set(ids).size).toBe(ids.length);
     expect(pageSide(1)).toBe("left");

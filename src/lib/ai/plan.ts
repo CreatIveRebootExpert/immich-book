@@ -1,5 +1,5 @@
 import { BACKGROUNDS } from "../book/presets";
-import { pageSide, safeRect } from "../book/geometry";
+import { pageSide, safeRect, pagePrint } from "../book/geometry";
 import type { Asset, Book, Page, TextElement } from "../book/types";
 import { styleTexts } from "../design/apply";
 export { readable } from "../design/color";
@@ -104,11 +104,11 @@ export function buildPages(plan: Plan, part: Part, book: Book, makeId: () => str
     const content = { title: title || undefined, caption: caption || undefined };
     const chosen = templateById(want.template);
     const holds = (t: { texts: string[] }) => (!title || t.texts.includes("title")) && (!caption || t.texts.includes("caption"));
-    const template = chosen && chosen.photos === photos.length && holds(chosen) ? chosen : (rankTemplates(photos, book.print, side, content)[0] ?? templateById("title-only")!);
+    const template = chosen && chosen.photos === photos.length && holds(chosen) ? chosen : (rankTemplates(photos, pagePrint(book.print, index), side, content)[0] ?? templateById("title-only")!);
     if (title && !template.texts.includes("title")) lostTexts++;
     if (caption && !template.texts.includes("caption")) lostTexts++;
     const background = BACKGROUNDS.find((b) => b.id === want.background)?.value ?? book.pages[index].background;
-    pages.set(index, { ...book.pages[index], background, elements: styleTexts(applyTemplate({ template, photos, print: book.print, side, makeId, ...content }).elements, book.style, background, templateFont(book)) });
+    pages.set(index, { ...book.pages[index], background, elements: styleTexts(applyTemplate({ template, photos, print: pagePrint(book.print, index), side, makeId, ...content }).elements, book.style, background, templateFont(book)) });
   }
   return { pages, unused: part.photos.filter((p) => !used.has(p.id)), lostTexts };
 }
@@ -155,4 +155,4 @@ export function applyTexts(answer: Texts, book: Book, metrics: GetMetrics): { pa
 
 export const templateList = () => TEMPLATES.map((t) => ({ id: t.id, name: t.name, fotos: t.photos, ...(t.texts.length ? { texte: t.texts } : {}), ...(t.area === "bleed" ? { randlos: true } : {}) }));
 export const backgroundList = () => BACKGROUNDS.map((b) => ({ id: b.id, name: b.name }));
-export const pageShape = (book: Book) => { const s = safeRect(book.print, "right"); return `${book.print.width} × ${book.print.height} mm, nutzbar ${Math.round(s.w)} × ${Math.round(s.h)} mm`; };
+export const pageShape = (book: Book) => { const s = safeRect(book.print, "right"); return `${book.print.width} × ${book.print.height} mm, nutzbar ${Math.round(s.w)} × ${Math.round(s.h)} mm${book.print.cover ? `; eigener Umschlag: Seite 1 ist der Titel, Seite 2 die Rückseite (je ${book.print.cover.width} × ${book.print.cover.height} mm), der Innenteil beginnt rechts mit Seite 3` : ""}`; };

@@ -11,11 +11,27 @@ export type Side = "left" | "right";
 /** Seite 1 liegt allein rechts, danach folgen Doppelseiten 2-3, 4-5 ... */
 export const pageSide = (index: number): Side => (index % 2 === 0 ? "right" : "left");
 
-export function spreads(count: number): [number | null, number | null][] {
-  const out: [number | null, number | null][] = [[null, 0]];
-  for (let i = 1; i < count; i += 2) out.push([i, i + 1 < count ? i + 1 : null]);
+/** Mit eigenem Umschlag sind die Seiten 0 (Titel) und 1 (Rückseite) der erste Bogen, siehe cover.ts. */
+export function spreads(count: number, cover = false): [number | null, number | null][] {
+  const out: [number | null, number | null][] = cover ? [[1, 0], [null, 2]] : [[null, 0]];
+  for (let i = cover ? 3 : 1; i < count; i += 2) out.push([i, i + 1 < count ? i + 1 : null]);
   return out;
 }
+
+export const coverPages = (p: PrintSettings) => (p.cover ? 2 : 0);
+const effective = new WeakMap<PrintSettings, { cover: PrintSettings; inside: PrintSettings }>();
+/** Druckvorgaben, die für diese Seite gelten. Umschlagseiten haben eigene Maße; nur bei ihnen bleibt `cover` gesetzt. */
+export function pagePrint(p: PrintSettings, index: number): PrintSettings {
+  if (!p.cover) return p;
+  let e = effective.get(p);
+  if (!e) {
+    const { width, height, bleed, safe, gutter } = p.cover;
+    effective.set(p, (e = { cover: { ...p, width, height, bleed, safe, gutter }, inside: { ...p, cover: null } }));
+  }
+  return index < 2 ? e.cover : e.inside;
+}
+/** Abstand vom Ursprung der linken zum Ursprung der rechten Seite; am Umschlag liegt der Buchrücken dazwischen. Erwartet `pagePrint`. */
+export const pitch = (p: PrintSettings) => p.width + (p.cover?.spine ?? 0);
 
 export const bleedRect = (p: PrintSettings): Rect => ({ x: -p.bleed, y: -p.bleed, w: p.width + 2 * p.bleed, h: p.height + 2 * p.bleed });
 
@@ -120,15 +136,16 @@ export function rescaleStyle(style: BookStyle, from: PrintSettings, to: PrintSet
 
 /** Was von der Gegenseite über den Falz hereinragt; Seite 1 und eine einzelne letzte Seite haben keine. */
 export type Guests = { dx: number; below: Element[]; above: Element[] };
-export function facingIndex(count: number, index: number): number | null {
+export function facingIndex(count: number, index: number, cover = false): number | null {
+  if (cover && index < 3) return index === 2 ? null : 1 - index;
   const i = pageSide(index) === "left" ? index + 1 : index - 1;
   return i < 1 || i >= count ? null : i;
 }
-export function guestsOf(pages: Page[], index: number, width: number): Guests | null {
-  const i = facingIndex(pages.length, index);
-  return i === null ? null : guestsFrom(pages[i], pageSide(index), width);
+export function guestsOf(pages: Page[], index: number, print: PrintSettings): Guests | null {
+  const i = facingIndex(pages.length, index, !!print.cover);
+  return i === null ? null : guestsFrom(pages[i], pageSide(index), pagePrint(print, index));
 }
-export const guestsFrom = (facing: Page, side: Side, width: number): Guests => ({
-  dx: side === "left" ? width : -width,
+export const guestsFrom = (facing: Page, side: Side, print: PrintSettings): Guests => ({
+  dx: side === "left" ? pitch(print) : -pitch(print),
   below: facing.elements.filter((e) => e.across === "below"), above: facing.elements.filter((e) => e.across === "above"),
 });

@@ -11,8 +11,22 @@ export const FORMATS = [
   { id: "xl", name: "Groß 28 × 36 cm hoch", width: 280, height: 360 },
 ] as const;
 
+/**
+ * Vorgaben von Druckereien. Die Bundstärke (`spine`) hängt von Seitenzahl und Papier ab und bleibt deshalb offen.
+ * `profile` erkennt das verlangte Farbprofil am Namen, die Datei selbst lädt jeder Nutzer hoch.
+ */
+export const PRINT_TEMPLATES: { id: string; name: string; note: string; profile: RegExp; profileName: string; value: Omit<PrintSettings, "iccProfileId" | "minGap"> }[] = [
+  {
+    id: "wmd-hardcover-a4h", name: "WirmachenDruck: Hardcover A4 hoch, gerader Rücken",
+    note: "Innenseiten 216 × 303 mm als Einzelseiten, Umschlag 460 + B × 332 mm als ein Bogen, beides mit Beschnitt. Beim Export keine Schnittmarken wählen.",
+    profile: /iso ?coated.?v2.?300/i, profileName: "ISO Coated v2 300% (ECI)",
+    // Bindezone 7 mm plus 5 mm Sicherheitsabstand ergeben innen 12 mm.
+    value: { width: 210, height: 297, bleed: 3, safe: 5, gutter: 12, targetDpi: 300, minDpi: 180, colorMode: "cmyk", pageMultiple: 2, cover: { width: 215, height: 302, bleed: 15, safe: 5, gutter: 12, spine: 0, spineText: "", spineColor: null } },
+  },
+];
+
 export const DEFAULT_PRINT: PrintSettings = {
-  width: 210, height: 210, bleed: 3, safe: 8, gutter: 12, minGap: 4, targetDpi: 300, minDpi: 180, colorMode: "srgb", iccProfileId: null, pageMultiple: 2,
+  width: 210, height: 210, bleed: 3, safe: 8, gutter: 12, minGap: 4, targetDpi: 300, minDpi: 180, colorMode: "srgb", iccProfileId: null, pageMultiple: 2, cover: null,
 };
 
 export const WHITE: Background = { type: "color", color: "#ffffff" };
@@ -48,6 +62,7 @@ export const BACKGROUNDS: { id: string; name: string; value: Background }[] = [
 
 export const emptyPage = (id: string): Page => ({ id, background: WHITE, elements: [], locked: false });
 
+/** `pageCount` zählt Innenseiten, ein eigener Umschlag kommt hinzu. */
 export const newBook = (print: PrintSettings, pageCount: number, makeId: () => string): Book => ({
-  version: 1, print, assets: {}, style: sizedStyle(STYLES[0].value, print), pages: Array.from({ length: pageCount }, () => emptyPage(makeId())),
+  version: 1, print, assets: {}, style: sizedStyle(STYLES[0].value, print), pages: Array.from({ length: pageCount + (print.cover ? 2 : 0) }, () => emptyPage(makeId())),
 });

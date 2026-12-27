@@ -28,9 +28,9 @@ export async function viewPage(agent: Agent, o: OpenBook, index: number, spread:
   needImages(o);
   // Ohne Namensfreigabe stehen Namen auch auf dem Bild der Seite nicht im Klartext.
   const book: Book = { ...o.book, pages: o.book.pages.map((p) => ({ ...p, elements: p.elements.map((e) => mapTexts(e, o.say)) })) };
-  const shown = spread ? spreads(book.pages.length).find((s) => s.includes(index))!.filter((i) => i !== null) : [index];
+  const shown = spread ? spreads(book.pages.length, !!book.print.cover).find((s) => s.includes(index))!.filter((i) => i !== null) : [index];
   // Von den übrigen Seiten zählt nur, was von der Gegenseite über den Falz hereinragt.
-  const facing = shown.map((i) => facingIndex(book.pages.length, i));
+  const facing = shown.map((i) => facingIndex(book.pages.length, i, !!book.print.cover));
   book.pages = book.pages.map((p, i) => (shown.includes(i) ? p : { ...p, elements: facing.includes(i) ? p.elements.filter((e) => e.across !== "no") : [] }));
   const drawn = [...new Set([...shown, ...facing.filter((i) => i !== null)])];
   const wanted = drawn.flatMap((i) => {

@@ -2,9 +2,9 @@
 import { memo, useSyncExternalStore } from "react";
 import { bleedRect, guestsFrom, type Side } from "@/lib/book/geometry";
 import { NO_EFFECTS } from "@/lib/book/schema";
-import type { Asset, Background, Element, Page, PrintSettings } from "@/lib/book/types";
+import type { Asset, Background, BookStyle, Element, Page, PrintSettings } from "@/lib/book/types";
 import { browserMetrics, fontVersion, subscribeFonts } from "@/lib/fonts/browser";
-import { backgroundNodes, elementNode, type RenderContext } from "@/lib/render/page";
+import { backgroundNodes, elementNode, spineNodes, type RenderContext } from "@/lib/render/page";
 import { toReact } from "./react";
 
 export type Size = "thumb" | "medium" | "large";
@@ -36,7 +36,7 @@ const BackgroundView = memo(function BackgroundView({ bg, pageId, print, asset, 
 export function PageLayer({ page, facing, side, print, assets, size, scope }: { page: Page; facing?: Page | null; side: Side; print: PrintSettings; assets: Record<string, Asset>; size: Size; scope: string }) {
   const fonts = useFontVersion();
   const bg = page.background;
-  const guests = facing ? guestsFrom(facing, side, print.width) : null;
+  const guests = facing ? guestsFrom(facing, side, print) : null;
   const shift = guests ? `translate(${guests.dx} 0)` : undefined;
   const views = (list: Element[], where: string) => list.map((el) => (
     <ElementView key={el.id} el={el} print={print} asset={el.type === "photo" && el.assetId ? assets[el.assetId] : undefined} size={size} scope={where} fonts={el.type === "text" || (el.type === "photo" && el.caption) ? fonts : 0} />
@@ -49,4 +49,10 @@ export function PageLayer({ page, facing, side, print, assets, size, scope }: { 
       {guests && guests.above.length > 0 && <g transform={shift}>{views(guests.above, `${scope}-n`)}</g>}
     </>
   );
+}
+
+/** Buchrücken des Umschlags; `print` sind die Vorgaben der Umschlagseiten. */
+export function SpineLayer({ back, front, style, print, assets, size, scope }: { back: Page; front: Page; style: BookStyle; print: PrintSettings; assets: Record<string, Asset>; size: Size; scope: string }) {
+  useFontVersion();
+  return <>{spineNodes(back, front, style, { ...context(print, undefined, size, scope), assets }).map((n, i) => toReact(n, i))}</>;
 }

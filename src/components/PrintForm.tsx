@@ -1,7 +1,8 @@
 "use client";
-import { FORMATS } from "@/lib/book/presets";
+import { FORMATS, PRINT_TEMPLATES } from "@/lib/book/presets";
 import { printSchema } from "@/lib/book/schema";
 import type { PrintSettings } from "@/lib/book/types";
+import { CoverForm } from "./CoverForm";
 import { Num } from "./editor/ui";
 
 export function printErrors(p: PrintSettings): Partial<Record<keyof PrintSettings, string>> {
@@ -14,6 +15,13 @@ export function PrintForm({ value, onChange, icc }: { value: PrintSettings; onCh
   const errors = printErrors(value);
   const put = (o: Partial<PrintSettings>) => onChange({ ...value, ...o });
   const format = FORMATS.find((f) => f.width === value.width && f.height === value.height)?.id ?? "";
+  const profileOf = (t: (typeof PRINT_TEMPLATES)[number]) => icc.find((i) => t.profile.test(i.name));
+  const template = PRINT_TEMPLATES.find(({ value: { cover, ...t } }) => Object.entries(t).every(([k, v]) => value[k as keyof PrintSettings] === v) && !!value.cover && (["width", "height", "bleed", "safe", "gutter"] as const).every((k) => cover![k] === value.cover![k]));
+  function applyTemplate(id: string) {
+    const t = PRINT_TEMPLATES.find((x) => x.id === id);
+    // Bundstärke und Rückentext gehören zum Buch, nicht zur Vorlage.
+    if (t) put({ ...t.value, iccProfileId: profileOf(t)?.id ?? null, cover: t.value.cover && { ...t.value.cover, ...(value.cover && { spine: value.cover.spine, spineText: value.cover.spineText, spineColor: value.cover.spineColor }) } });
+  }
   const num = (key: "width" | "height" | "bleed" | "safe" | "gutter" | "minGap" | "targetDpi" | "minDpi", label: string, unit: string, step = 1) => (
     <div>
       <Num label={label} unit={unit} step={step} value={value[key]} onChange={(v) => put({ [key]: v })} />
@@ -22,6 +30,15 @@ export function PrintForm({ value, onChange, icc }: { value: PrintSettings; onCh
   );
   return (
     <div className="space-y-4">
+      <label className="block">
+        <span className="label">Vorlage der Druckerei</span>
+        <select className="field" value={template?.id ?? ""} onChange={(e) => applyTemplate(e.target.value)}>
+          <option value="">{template ? "Eigene Angaben" : "Keine, eigene Angaben"}</option>
+          {PRINT_TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        {template && <span className="mt-1 block text-xs text-muted">{template.note}</span>}
+        {template && !profileOf(template) && <span role="alert" className="mt-1 block text-xs text-warn">Für diese Vorlage fehlt das Farbprofil {template.profileName}. Lade es in den Einstellungen hoch und wähle die Vorlage dann erneut.</span>}
+      </label>
       <label className="block">
         <span className="label">Seitenformat</span>
         <select className="field" value={format} onChange={(e) => { const f = FORMATS.find((x) => x.id === e.target.value); if (f) put({ width: f.width, height: f.height }); }}>
@@ -45,6 +62,8 @@ export function PrintForm({ value, onChange, icc }: { value: PrintSettings; onCh
           </select>
         </label>
       </div>
+      <CoverForm value={value} onChange={(cover) => put({ cover })} />
+      {errors.cover && <p role="alert" className="text-xs text-danger">{errors.cover}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
           <span className="label">Farbraum des PDF</span>

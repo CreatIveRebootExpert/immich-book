@@ -33,9 +33,11 @@ Im Editor unter „Gestaltung“ wählst du einen Buchstil (Farben und Schriften
 ## Druck
 
 - Beschnitt, Sicherheitsabstand, Falzzone, Mindestabstand, Zielauflösung und Seitenvielfaches gibt dein Druckdienst vor. Trage sie unter „Druck“ ein.
-- Für CMYK lädst du in den Einstellungen das ICC-Profil des Druckdienstes hoch, zum Beispiel von eci.org.
+- „Vorlage der Druckerei“ trägt alle Maße auf einmal ein. Enthalten ist bisher WirmachenDruck, Hardcover A4 hoch mit geradem Rücken. Weitere Vorlagen stehen in `PRINT_TEMPLATES` (`src/lib/book/presets.ts`).
+- Mit „Eigener Umschlag mit Buchrücken“ werden erste und letzte Seite zu Titel und Rückseite. Im PDF liegt der Umschlag als ein Bogen vor dem Innenteil; beim Export lassen sich beide auch getrennt ausgeben. Die Bundstärke hängt von Seitenzahl und Papier ab und steht in den Produktdetails der Druckerei. Ohne sie startet kein Export.
+- Für CMYK lädst du in den Einstellungen das ICC-Profil des Druckdienstes hoch, zum Beispiel von eci.org. Ist es vorhanden, wählt die Vorlage es selbst aus.
 - Vor dem Export meldet die Prüfung unter anderem zu geringe Auflösung, Text im Sicherheitsabstand und Gesichter im Falz.
-- Das PDF ist kein zertifiziertes PDF/X. Umschläge mit Buchrücken erzeugt die App nicht. Bestelle vor dem ersten Buch einen Probedruck.
+- Das PDF ist kein zertifiziertes PDF/X. Bestelle vor dem ersten Buch einen Probedruck.
 
 ## Agent per MCP
 

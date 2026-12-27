@@ -6,7 +6,7 @@ import { z, ZodError } from "zod";
 import { backgroundList, describeAll, hideNames, pageShape, templateList } from "../ai/plan";
 import { HttpError, notFound } from "../api";
 import { effectiveDpi, pageSide } from "../book/geometry";
-import { BACKGROUNDS, DEFAULT_PRINT, FORMATS, newBook } from "../book/presets";
+import { BACKGROUNDS, DEFAULT_PRINT, FORMATS, newBook, PRINT_TEMPLATES } from "../book/presets";
 import { bookSchema, PATTERNS, printSchema } from "../book/schema";
 import { mapTexts, textsOf } from "../book/parts";
 import type { Book, Element, Page, PhotoElement } from "../book/types";
@@ -152,7 +152,7 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
     return text({
       gestaltungen: DESIGNS.map((d) => ({ design: d.id, name: d.name, wirkung: d.hint, doppelseite: d.spread, fotos: d.photos, texte: d.texts })),
       stile: STYLES.map((s) => ({ name: s.name, ...s.value })), ornamente: Object.entries(ORNAMENTS).map(([ornament, a]) => ({ ornament, name: a.name, breite_zu_hoehe: Math.round((a.w / a.h) * 100) / 100 })),
-      vorlagen: templateList(), hintergruende: backgroundList(), muster: PATTERNS, schriften: FONTS.map((f) => ({ name: f.family, art: f.kind, fett: f.bold, kursiv: f.italic })), eigene_schriften: fonts.map((f) => f.family), formate: FORMATS, standarddruck: DEFAULT_PRINT, farbprofile: icc,
+      vorlagen: templateList(), hintergruende: backgroundList(), muster: PATTERNS, schriften: FONTS.map((f) => ({ name: f.family, art: f.kind, fett: f.bold, kursiv: f.italic })), eigene_schriften: fonts.map((f) => f.family), formate: FORMATS, standarddruck: DEFAULT_PRINT, druckvorlagen: PRINT_TEMPLATES.map((t) => ({ name: t.name, hinweis: t.note, farbprofil: t.profileName, settings: t.value })), farbprofile: icc,
     });
   });
 
@@ -260,7 +260,7 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
   add("write", "start_export", "PDF erzeugen", "Startet die Druckausgabe als PDF. Den Fortschritt zeigt export_status. Fehler aus check_book vorher beheben oder ansprechen.", { book, revision, ...exportOptions.shape, layout: exportOptions.shape.layout.default("pages").describe("pages: Einzelseiten, spreads: Doppelseiten"), marks: exportOptions.shape.marks.default(false).describe("Schnittmarken") }, async (a) => {
     const o = await openBook(agent, a.book);
     needRevision(o, a.revision);
-    const job = await startExport(o.project, { layout: a.layout, marks: a.marks });
+    const job = await startExport(o.project, { layout: a.layout, marks: a.marks, part: a.part });
     return text({ export: job.id, status: "QUEUED" });
   });
 

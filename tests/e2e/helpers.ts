@@ -31,7 +31,7 @@ export function watch(page: Page, allow: RegExp = /$^/) {
   page.on("response", (r) => { if (r.status() >= 400 && !allow.test(`${r.status()} ${r.url()}`)) bad.push(`${r.status()} ${r.url()}`); });
   return bad;
 }
-export const PRINT: PrintSettings = { width: 210, height: 210, bleed: 3, safe: 8, gutter: 12, minGap: 4, targetDpi: 300, minDpi: 180, pageMultiple: 2, colorMode: "srgb", iccProfileId: null };
+export const PRINT: PrintSettings = { width: 210, height: 210, bleed: 3, safe: 8, gutter: 12, minGap: 4, targetDpi: 300, minDpi: 180, pageMultiple: 2, colorMode: "srgb", iccProfileId: null, cover: null };
 export async function createBook(page: Page, o: { title: string; pages?: number; album?: string }) {
   const r = await page.request.post("/api/projects", { data: { title: o.title, albumId: o.album ?? SMALL, pageCount: o.pages ?? 6, print: PRINT } });
   expect(r.status(), await r.text()).toBe(201);

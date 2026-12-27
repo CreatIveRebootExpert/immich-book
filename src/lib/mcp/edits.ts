@@ -1,7 +1,8 @@
+import { reformat } from "../book/cover";
 import { z } from "zod";
 import { emptyPage, BACKGROUNDS } from "../book/presets";
-import { pageSide, pictureRect, rescalePage, rescaleStyle } from "../book/geometry";
-import { ACROSS, backgroundSchema, bookSchema, captionSchema, color, cropSchema, elementSchema, NO_EFFECTS, pageSchema, PHOTO_DEFAULTS, POLAROID, polaroidSchema, printSchema, SHAPES, styleSchema, TEXT_DEFAULTS, TEXT_ROLES } from "../book/schema";
+import { pageSide, pictureRect, coverPages, pagePrint } from "../book/geometry";
+import { ACROSS, backgroundSchema, bookSchema, captionSchema, color, cropSchema, elementSchema, NO_EFFECTS, pageSchema, PHOTO_DEFAULTS, POLAROID, polaroidSchema, printSchema, SHAPES, styleSchema, TEXT_DEFAULTS, TEXT_ROLES, coverSchema } from "../book/schema";
 import type { Asset, Background, Book, BookStyle, Element, PhotoElement } from "../book/types";
 import { captionStyle, restyle, roleProps, styleTexts } from "../design/apply";
 import { designById, designPages, placeDesign } from "../design/layouts";
@@ -71,12 +72,12 @@ export function fillPages(book: Book, list: z.infer<typeof fillInput>[], asset: 
     let elements: Element[] = [];
     if (photos.length || content.title || content.caption) {
       const side = pageSide(want.page - 1);
-      const template = want.template ? (templateById(want.template) ?? fail(`Die Vorlage „${want.template}“ gibt es nicht. list_design_options nennt alle.`)) : rankTemplates(photos, book.print, side, content)[0];
+      const template = want.template ? (templateById(want.template) ?? fail(`Die Vorlage „${want.template}“ gibt es nicht. list_design_options nennt alle.`)) : rankTemplates(photos, pagePrint(book.print, want.page - 1), side, content)[0];
       if (!template) return fail(`Seite ${want.page}: Dafür gibt es keine Vorlage. Bildtexte brauchen mindestens ein Foto.`);
       if (template.photos !== photos.length) fail(`Seite ${want.page}: Die Vorlage „${template.id}“ braucht ${template.photos} Fotos, angegeben sind ${photos.length}.`);
       for (const role of ["title", "caption"] as const)
         if (content[role] && !template.texts.includes(role)) fail(`Seite ${want.page}: ${want.template ? `Die Vorlage „${template.id}“ hat` : `Für ${photos.length} Fotos mit diesen Texten gibt es`} keinen Platz für ${role}. Wähle eine passende Vorlage oder setze den Text mit edit_elements.`);
-      elements = styleTexts(applyTemplate({ template, photos, print: book.print, side, makeId, ...content }).elements, book.style, background, want.font ?? templateFont(book));
+      elements = styleTexts(applyTemplate({ template, photos, print: pagePrint(book.print, want.page - 1), side, makeId, ...content }).elements, book.style, background, want.font ?? templateFont(book));
     }
     pages[want.page - 1] = { ...page, background, elements };
   }
@@ -220,6 +221,8 @@ export const pagesInput = z.discriminatedUnion("action", [
 ]);
 export function changePages(book: Book, o: z.infer<typeof pagesInput>, makeId: () => string): Book {
   let pages = [...book.pages];
+  const c = coverPages(book.print);
+  if (c && (o.action === "remove" ? o.pages.some((n) => n <= c) : o.action === "move" ? Math.min(o.page, o.to) <= c : (o.after ?? c) < c)) fail("Seite 1 (Titel) und 2 (Rückseite) bilden den Umschlag und bleiben an ihrem Platz.");
   if (o.action === "add") {
     const at = o.after ?? pages.length;
     if (at > pages.length) fail(`Seite ${at} gibt es nicht.`);
@@ -233,16 +236,15 @@ export function changePages(book: Book, o: z.infer<typeof pagesInput>, makeId: (
     pages.splice(o.to - 1, 0, ...pages.splice(o.page - 1, 1));
   }
   const m = book.print.pageMultiple;
-  if (pages.length < 2 || pages.length > 300 || pages.length % m) fail(`Das ergäbe ${pages.length} Seiten. Erlaubt sind 2 bis 300 in Schritten von ${m}.`);
+  if (pages.length < c + 2 || pages.length > 300 + c || (pages.length - c) % m) fail(`Das ergäbe ${pages.length - c} ${c ? "Innenseiten" : "Seiten"}. Erlaubt sind 2 bis 300 in Schritten von ${m}.`);
   return { ...book, pages };
 }
 
-export const printInput = z.object(printSchema.shape).partial().strict();
+// Ohne Vorgabewerte, sonst setzte jede Teiländerung die nicht genannten Felder zurück.
+export const printInput = z.object({ ...printSchema.shape, pageMultiple: printSchema.shape.pageMultiple.unwrap(), cover: coverSchema.nullable().describe("eigener Umschlagbogen mit Buchrücken, null für keinen; Werte je Druckerei unter „druckvorlagen“") }).partial().strict();
 export function setPrint(book: Book, settings: z.infer<typeof printInput>, makeId: () => string): Book {
   const print = printSchema.parse({ ...book.print, ...settings });
-  const pages = book.pages.map((p) => rescalePage(p, book.print, print));
-  while (pages.length % print.pageMultiple) pages.push(emptyPage(makeId()));
-  return { ...book, print, pages, style: rescaleStyle(book.style, book.print, print) };
+  return { ...book, ...reformat(book, print, makeId) };
 }
 
 export const designInput = z.object({
@@ -261,7 +263,7 @@ export function applyDesigns(book: Book, list: z.infer<typeof designInput>[], as
     if (want.photos.length > design.photos) fail(`Seite ${want.page}: Die Gestaltung „${design.id}“ fasst ${design.photos} Fotos, angegeben sind ${want.photos.length}.`);
     const alien = Object.entries(want.texts).filter(([k, v]) => v?.trim() && !design.texts.some((t) => t === k)).map(([k]) => k);
     if (alien.length) fail(`Seite ${want.page}: Die Gestaltung „${design.id}“ hat keinen Platz für ${alien.join(", ")}.`);
-    const at = designPages(design, pages.length, want.page - 1) ?? fail(`Seite ${want.page} gehört zu keiner Doppelseite, „${design.id}“ braucht eine.`);
+    const at = designPages(design, pages.length, want.page - 1, !!book.print.cover) ?? fail(`Seite ${want.page} gehört zu keiner Doppelseite, „${design.id}“ braucht eine.`);
     for (const i of at) {
       pageAt(book, i + 1);
       if (done.has(i)) fail(`Seite ${i + 1} kommt mehrfach vor.`);

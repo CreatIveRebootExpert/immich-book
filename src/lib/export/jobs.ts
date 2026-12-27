@@ -13,7 +13,7 @@ import { printImages } from "./images";
 import { imageHref, renderPdf } from "./pdf";
 import { buildSheets } from "./sheets";
 
-export const exportOptions = z.object({ layout: z.enum(["pages", "spreads"]), marks: z.boolean() });
+export const exportOptions = z.object({ layout: z.enum(["pages", "spreads"]), marks: z.boolean(), part: z.enum(["all", "cover", "inside"]).default("all").describe("bei eigenem Umschlag: alles, nur Umschlag oder nur Innenteil") });
 type Stored = z.infer<typeof exportOptions> & { book: Book };
 
 // Über Hot-Reloads hinweg darf es nur eine Warteschlange geben.
@@ -70,7 +70,7 @@ async function work() {
         stop.signal.throwIfAborted();
         const file = `${nanoid()}.pdf`;
         await writeFile(dataPath("exports", file), pdf);
-        const done = await db.exportJob.updateMany({ where: { id: job.id, status: "RUNNING" }, data: { status: "DONE", progress: 100, file, message: `${sheets.length} ${o.layout === "spreads" ? "Bögen" : "Seiten"}` } });
+        const done = await db.exportJob.updateMany({ where: { id: job.id, status: "RUNNING" }, data: { status: "DONE", progress: 100, file, message: `${sheets.length} ${o.layout === "spreads" || book.print.cover ? "Bögen" : "Seiten"}` } });
         if (!done.count) await rm(dataPath("exports", file), { force: true });
       } catch (e) {
         if (!stop.signal.aborted) console.error("Export fehlgeschlagen:", e);
