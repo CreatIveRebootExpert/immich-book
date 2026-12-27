@@ -2,7 +2,8 @@ import { execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { close, inspect } from "../check-pdf";
-import { accounts, KEY, load, put, saved, textEl, watch } from "../e2e/helpers";
+import { connect } from "../mcp-client";
+import { accounts, CLAUDE_KEY, KEY, load, put, saved, textEl, watch } from "../e2e/helpers";
 
 const ICC = process.env.TEST_ICC || "/Library/ColorSync/Profiles/ISOcoated_v2_300_eci.icc";
 
@@ -22,6 +23,13 @@ test("M7: Anmeldung, Album, Auto-Layout, Claude, Nacharbeit, CMYK-Export, Neusta
   await page.locator('input[accept=".icc,.icm"]').setInputFiles(ICC);
   await expect(page.getByRole("button", { name: "Entfernen" })).toBeVisible();
 
+  await page.getByLabel("Anthropic-Schlüssel").fill(CLAUDE_KEY);
+  await page.getByRole("button", { name: "Schlüssel hinterlegen" }).click();
+  await expect(page.getByRole("checkbox", { name: /Anordnung mit Claude/ })).toBeChecked();
+  await page.getByLabel("Name des Zugangs").fill("Abnahme");
+  await page.getByRole("button", { name: "Zugang erstellen" }).click();
+  const command = (await page.getByTestId("access-command").textContent())!;
+
   await page.goto("/projects/new");
   await page.getByRole("button", { name: /50 Medien/ }).click();
   await page.getByLabel("Titel").fill("Abnahme");
@@ -39,6 +47,18 @@ test("M7: Anmeldung, Album, Auto-Layout, Claude, Nacharbeit, CMYK-Export, Neusta
   await page.getByRole("button", { name: "Vorschlag von Claude holen" }).click();
   await page.getByRole("button", { name: "Übernehmen", exact: true }).click();
   await saved(page);
+
+  // Agent im Container: ändern, ansehen, prüfen
+  const agent = await connect(new URL(page.url()).origin, /Bearer ([^"]+)"/.exec(command)![1]);
+  const { revision } = await agent.call("read_book", { book: id });
+  const done = await agent.call("set_background", { book: id, revision, pages: [5], background: { type: "color", color: "#dde6ee" } });
+  expect(done.geaenderte_seiten).toEqual([5]);
+  expect(await agent.error("view_page", { book: id, page: 5 })).toContain("Freigaben");
+  expect((await page.request.patch(`/api/projects/${id}`, { data: { aiAllowImages: true } })).status()).toBe(200);
+  expect((await agent.raw("view_page", { book: id, page: 5 })).content[0].type).toBe("image");
+  await agent.call("check_book", { book: id });
+  await page.reload();
+  await expect(page.getByTestId("photo-count")).toBeVisible();
 
   // Nacharbeit mit der Maus
   await page.keyboard.press("PageDown");

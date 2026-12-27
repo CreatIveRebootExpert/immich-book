@@ -10,6 +10,7 @@ export const SMALL = "00000009-0000-4000-8000-000000000001";
 export const LARGE = "00000009-0000-4000-8000-000000000002";
 export const photoId = (i: number, album = 1) => `${String(album).padStart(8, "0")}-0000-4000-8000-${String(i).padStart(12, "0")}`;
 export const KEY = "mock-key-full";
+export const CLAUDE_KEY = "mock-claude-key";
 type Account = { username: string; password: string };
 export const accounts = JSON.parse(readFileSync(path.resolve("tests/check-accounts.json"), "utf8")) as Record<"admin" | "second", Account>;
 

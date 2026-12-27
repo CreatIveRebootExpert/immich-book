@@ -22,18 +22,52 @@ enum JobStatus {
 }
 
 model User {
-  id             String       @id @default(cuid())
-  username       String       @unique
-  passwordHash   String
-  role           Role         @default(USER)
+  id              String        @id @default(cuid())
+  username        String        @unique
+  passwordHash    String
+  role            Role          @default(USER)
   /// AES-256-GCM, siehe src/lib/crypto.ts. Verlässt nie den Server.
-  immichKeyEnc   String?
-  immichUserName String?
-  createdAt      DateTime     @default(now())
-  sessions       Session[]
-  projects       Project[]
-  iccProfiles    IccProfile[]
-  fonts          Font[]
+  immichKeyEnc    String?
+  immichUserName  String?
+  /// Eigener Anthropic-Key, ebenso verschlüsselt. Nur für die eingebaute Anordnung mit Claude.
+  anthropicKeyEnc String?
+  aiEnabled       Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  sessions        Session[]
+  projects        Project[]
+  iccProfiles     IccProfile[]
+  fonts           Font[]
+  accessTokens    AccessToken[]
+}
+
+/// Zugang für Agenten über /api/mcp
+model AccessToken {
+  id         String        @id @default(cuid())
+  userId     String
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  /// SHA-256 des Tokens, der Klartext wird nur beim Anlegen gezeigt
+  hash       String        @unique
+  canWrite   Boolean       @default(false)
+  expiresAt  DateTime
+  lastUsedAt DateTime?
+  createdAt  DateTime      @default(now())
+  changes    AgentChange[]
+
+  @@index([userId])
+}
+
+/// Letzte Änderung eines Agenten je Buch. Daran erkennt der Server, ob ein neuer Zwischenstand fällig ist.
+model AgentChange {
+  projectId String
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tokenId   String
+  token     AccessToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  revision  Int
+  at        DateTime
+
+  @@id([projectId, tokenId])
+  @@index([tokenId])
 }
 
 model Session {
@@ -63,6 +97,7 @@ model Project {
   updatedAt     DateTime         @updatedAt
   versions      ProjectVersion[]
   exports       ExportJob[]
+  agentChanges  AgentChange[]
 
   @@index([ownerId])
 }
@@ -73,6 +108,8 @@ model ProjectVersion {
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   reason    String
   document  String
+  /// Vom Agenten angelegte Stände verdrängen die des Nutzers nicht
+  byAgent   Boolean  @default(false)
   createdAt DateTime @default(now())
 
   @@index([projectId])

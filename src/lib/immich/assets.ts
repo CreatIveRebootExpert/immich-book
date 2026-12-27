@@ -31,3 +31,14 @@ export async function albumAssets(user: User, albumId: string, ids?: string[]): 
     return { ...p, faces };
   });
 }
+
+const peopleCache = new Map<string, { at: number; names: string[] }>();
+/**
+ * Alle Namen, die ohne Freigabe verborgen bleiben müssen: Personen aus Immich und aus den gespeicherten Bilddaten.
+ * Lässt sich die Liste nicht lesen, scheitert der Aufruf, statt Namen durchzulassen.
+ */
+export async function knownPeople(user: User, assets: Record<string, Asset> = {}): Promise<string[]> {
+  let hit = peopleCache.get(user.id);
+  if (!hit || Date.now() - hit.at > TTL) peopleCache.set(user.id, (hit = { at: Date.now(), names: await immichFor(user).peopleNames() }));
+  return [...new Set([...hit.names, ...Object.values(assets).flatMap((a) => [...a.people, ...(a.faces ?? []).flatMap((f) => (f.name ? [f.name] : []))])])];
+}

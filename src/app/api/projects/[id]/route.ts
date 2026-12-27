@@ -7,8 +7,10 @@ import { ownProject, readBook, saveBook } from "@/lib/projects";
 
 type P = { id: string };
 
-export const GET = route<P>(async (_req, user, { id }) => {
+export const GET = route<P>(async (req, user, { id }) => {
   const p = await ownProject(user, id);
+  // Der Editor fragt regelmäßig nach; ohne neuen Stand reicht die Revision.
+  if (new URL(req.url).searchParams.get("since") === String(p.revision)) return Response.json({ revision: p.revision });
   return Response.json({ revision: p.revision, book: readBook(p) });
 });
 

@@ -4,9 +4,10 @@ import sharp from "sharp";
 import type { Project, User } from "@prisma/client";
 import type { Asset, Book, Page } from "../book/types";
 import { loadFonts, usedFonts } from "../fonts/server";
-import { albumAssets, mapLimit } from "../immich/assets";
+import { albumAssets, knownPeople, mapLimit } from "../immich/assets";
 import { immichFor } from "../immich/for-user";
 import { AiError, ask, MAX_TOKENS, PRICE, type Image } from "./claude";
+import { anthropicKeyFor } from "./key";
 import { applyTexts, buildPages, fillGaps, split, textFields, type Part, type Privacy } from "./plan";
 import { LAYOUT_SYSTEM, layoutPrompt, TEXTS_SYSTEM, textPhotos, textsPrompt } from "./prompts";
 import { planSchema, textsSchema, type AiEstimate, type AiRequest, type AiResult } from "./schema";
@@ -23,7 +24,7 @@ export async function prepare(user: User, project: Project, book: Book, req: AiR
   if (!project.albumId) throw new AiError("Dem Buch ist kein Album zugeordnet.");
   const album = await albumAssets(user, project.albumId);
   for (const a of album) book.assets[a.id] = a;
-  const people = [...new Set(Object.values(book.assets).flatMap((a) => [...a.people, ...(a.faces ?? []).flatMap((f) => (f.name ? [f.name] : []))]))];
+  const people = privacy.names ? [] : await knownPeople(user, book.assets);
   const common = { book, title: project.title, people, privacy, wish: req.wish };
   if (req.mode === "texts") {
     const fields = textFields(book);
@@ -83,6 +84,7 @@ async function images(user: User, photos: Asset[], signal: AbortSignal): Promise
 export async function generate(user: User, book: Book, req: AiRequest, p: Prepared, signal: AbortSignal, progress: (text: string, done: number, total: number) => void): Promise<AiResult> {
   const total = p.jobs.reduce((n, j) => n + j.pages, 0);
   const makeId = () => nanoid(10);
+  const apiKey = anthropicKeyFor(user);
   let cost = 0, before = 0, lost = 0;
   let built = new Map<number, Page>();
   const unused: Asset[] = [];
@@ -101,13 +103,13 @@ export async function generate(user: User, book: Book, req: AiRequest, p: Prepar
       if (now > seen) { seen = now; progress(`${label}Claude schreibt …`, before + now, total); }
     };
     if (!job.part) {
-      const { value, cost: c } = await ask({ system: job.system, prompt: job.prompt([]), images: pics, schema: textsSchema, signal, onText: onText('"id"') });
+      const { value, cost: c } = await ask({ apiKey, system: job.system, prompt: job.prompt([]), images: pics, schema: textsSchema, signal, onText: onText('"id"') });
       cost += c;
       const { metrics } = await loadFonts(user.id, usedFonts(book));
       const r = applyTexts(value, book, metrics);
       return result(r.pages, `${r.changed} ${r.changed === 1 ? "Text" : "Texte"} neu geschrieben.${r.tooLong ? ` ${r.tooLong} passten nicht in ihren Rahmen und bleiben unverändert.` : ""}`);
     }
-    const { value, cost: c } = await ask({ system: job.system, prompt: job.prompt(story), images: pics, schema: planSchema, signal, onText: onText('"template"') });
+    const { value, cost: c } = await ask({ apiKey, system: job.system, prompt: job.prompt(story), images: pics, schema: planSchema, signal, onText: onText('"template"') });
     cost += c;
     before += job.pages;
     const r = buildPages(value, job.part, book, makeId);

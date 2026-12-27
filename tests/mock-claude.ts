@@ -31,6 +31,7 @@ createServer((req, res) => {
     const json = (o: unknown, status = 200, headers = {}) => { res.writeHead(status, { "content-type": "application/json", ...headers }); res.end(JSON.stringify(o)); };
     if (req.url === "/__mode") { mode = JSON.parse(raw).mode; requests = []; aborted = 0; return json({}); }
     if (req.url === "/__requests") return json({ requests, aborted });
+    if (req.headers.authorization !== "Bearer mock-claude-key") return json({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, 401);
     if (!req.url?.startsWith("/v1/messages") || req.method !== "POST") return json({ ok: true });
     const body = JSON.parse(raw) as Body;
     requests.push(body);

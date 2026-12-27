@@ -1,5 +1,5 @@
 import "server-only";
-import type { Project, User } from "@prisma/client";
+import type { AccessToken, Prisma, Project, User } from "@prisma/client";
 import { notFound } from "./api";
 import { bookSchema, type Book } from "./book/schema";
 import { db } from "./db";
@@ -22,8 +22,29 @@ export async function saveBook(user: Pick<User, "id">, id: string, revision: num
 }
 
 const KEEP_VERSIONS = 30;
-export async function addVersion(projectId: string, reason: string, document: string) {
-  await db.projectVersion.create({ data: { projectId, reason, document } });
-  const old = await db.projectVersion.findMany({ where: { projectId }, orderBy: { createdAt: "desc" }, skip: KEEP_VERSIONS, select: { id: true } });
-  if (old.length) await db.projectVersion.deleteMany({ where: { id: { in: old.map((v) => v.id) } } });
+/** Stände von Nutzer und Agent werden getrennt gezählt, damit keiner die des anderen verdrängt. */
+export async function addVersion(projectId: string, reason: string, document: string, byAgent = false, tx: Prisma.TransactionClient = db) {
+  await tx.projectVersion.create({ data: { projectId, reason, document, byAgent } });
+  const old = await tx.projectVersion.findMany({ where: { projectId, byAgent }, orderBy: { createdAt: "desc" }, skip: KEEP_VERSIONS, select: { id: true } });
+  if (old.length) await tx.projectVersion.deleteMany({ where: { id: { in: old.map((v) => v.id) } } });
+}
+
+const AGENT_PAUSE_MS = 60 * 60_000;
+/**
+ * Speichert für einen Agenten; null bei Konflikt. Vor der ersten Änderung, nach einer Pause und wenn zwischendurch
+ * jemand anderes gespeichert hat, entsteht in derselben Transaktion ein Zwischenstand. `always` erzwingt ihn.
+ */
+export function saveByAgent(token: Pick<AccessToken, "id" | "name">, project: Project, book: Book, always?: string): Promise<number | null> {
+  return db.$transaction(async (tx) => {
+    const revision = project.revision + 1;
+    const { count } = await tx.project.updateMany({ where: { id: project.id, ownerId: project.ownerId, revision: project.revision }, data: { document: JSON.stringify(book), revision } });
+    if (!count) return null;
+    const key = { projectId_tokenId: { projectId: project.id, tokenId: token.id } };
+    const last = await tx.agentChange.findUnique({ where: key });
+    if (always || !last || last.revision !== project.revision || Date.now() - last.at.getTime() > AGENT_PAUSE_MS)
+      await addVersion(project.id, always ?? `Vor Änderungen durch ${token.name}`, project.document, true, tx);
+    const now = { revision, at: new Date() };
+    await tx.agentChange.upsert({ where: key, create: { projectId: project.id, tokenId: token.id, ...now }, update: now });
+    return revision;
+  });
 }

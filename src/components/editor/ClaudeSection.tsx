@@ -4,14 +4,14 @@ import type { AiEstimate, AiEvent, AiRequest } from "@/lib/ai/schema";
 import type { Asset } from "@/lib/book/types";
 import { api } from "@/lib/fetcher";
 import type { Proposal } from "./AutoDialog";
-import { addAssets, saveNow, useEditor, type Project } from "./store";
+import { ReleaseBoxes } from "./ReleasesDialog";
+import { addAssets, saveNow, useEditor } from "./store";
 
 const MODES: { id: AiRequest["mode"]; name: string }[] = [{ id: "book", name: "Ganzes Buch" }, { id: "page", name: "Diese Seite" }, { id: "texts", name: "Nur Texte" }];
 const dollars = (v: number) => `${v.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
 
 export function ClaudeSection({ busyElsewhere, onProposal }: { busyElsewhere: boolean; onProposal: (p: Proposal) => void }) {
   const project = useEditor((s) => s.project);
-  const ready = useEditor((s) => s.aiReady);
   const page = useEditor((s) => s.page);
   const locked = useEditor((s) => s.doc.pages[s.page]?.locked);
   const [mode, setMode] = useState<AiRequest["mode"]>("book");
@@ -24,7 +24,6 @@ export function ClaudeSection({ busyElsewhere, onProposal }: { busyElsewhere: bo
 
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => {
-    if (!ready) return;
     const c = new AbortController();
     void (async () => {
       setGuess(null);
@@ -36,11 +35,7 @@ export function ClaudeSection({ busyElsewhere, onProposal }: { busyElsewhere: bo
       await api<AiEstimate>(`${base}/ai/estimate`, { body: { mode, page, revision: s.revision }, signal: c.signal }).then(setGuess, (e: Error) => { if (!c.signal.aborted) setError(e.message); });
     })();
     return () => c.abort();
-  }, [ready, mode, page, base, project.aiAllowImages, project.aiAllowNames]);
-
-  async function allow(o: Partial<Pick<Project, "aiAllowImages" | "aiAllowNames">>) {
-    await api(base, { method: "PATCH", body: o }).then(() => useEditor.setState((s) => ({ project: { ...s.project, ...o } })), (e: Error) => setError(e.message));
-  }
+  }, [mode, page, base, project.aiAllowImages, project.aiAllowNames]);
 
   async function run() {
     setError("");
@@ -79,9 +74,6 @@ export function ClaudeSection({ busyElsewhere, onProposal }: { busyElsewhere: bo
     }
   }
 
-  if (!ready) return (
-    <section><h3 className="font-semibold">Mit Claude</h3><p className="mt-1 text-muted">Nicht eingerichtet. Dafür muss auf dem Server ANTHROPIC_API_KEY gesetzt sein.</p></section>
-  );
   return (
     <section className="space-y-3">
       <h3 className="font-semibold">Mit Claude</h3>
@@ -96,9 +88,8 @@ export function ClaudeSection({ busyElsewhere, onProposal }: { busyElsewhere: bo
         </label>
         <div className="space-y-1.5 rounded-md border border-line p-3">
           <p>An Anthropic gehen immer: Buchtitel, vorhandene Texte, Zeit, Ort, Beschreibung, Schlagworte, Bewertung und Zahl der Gesichter.</p>
-          <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-accent" checked={project.aiAllowNames} onChange={(e) => void allow({ aiAllowNames: e.target.checked })} /><span>Personennamen mitsenden. Sonst werden die in Immich bekannten Namen auch aus Texten entfernt.</span></label>
-          <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-accent" checked={project.aiAllowImages} onChange={(e) => void allow({ aiAllowImages: e.target.checked })} /><span>Fotos mitsenden, verkleinert auf 512 Pixel und ohne EXIF.</span></label>
-          <p className="text-xs text-muted">Anthropic speichert Anfragen an dieses Modell 30 Tage. Die Auswahl gilt nur für dieses Buch.</p>
+          <ReleaseBoxes />
+          <p className="text-xs text-muted">Anthropic speichert Anfragen an dieses Modell 30 Tage. Die Auswahl gilt nur für dieses Buch, dort auch für Agenten.</p>
         </div>
       </fieldset>
       {guess && !progress && <p data-testid="ai-estimate">{guess.photos} Fotos{guess.images ? ", mit Bildern" : ", nur Metadaten"}{guess.parts > 1 ? `, ${guess.parts} Abschnitte` : ""}. Geschätzt etwa {dollars(guess.cost)}, höchstens etwa {dollars(guess.maxCost)}.</p>}

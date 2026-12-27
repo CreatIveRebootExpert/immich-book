@@ -10,4 +10,6 @@ Next.js 16, React 19, Prisma/SQLite, sharp, Playwright-Chromium, Ghostscript. Ob
 - **Effekte** rechnet nur `src/lib/imaging/pipeline.ts`; Radien sind relativ zur Bildgröße.
 - **Immich** wird nur gelesen, ausschließlich über `src/lib/immich/client.ts` (v3.2 und v4).
 - **Claude** (`src/lib/ai/*`) wählt nur Vorlage, Fotos, Hintergrund und Text. Maße rechnet der Solver. Was den Server verlässt, legt allein `describePhoto` in `plan.ts` fest; Bilder nur mit `aiAllowImages`, Namen nur mit `aiAllowNames`. Echte Läufe kosten Geld, Tests nutzen `tests/mock-claude.ts`.
-- API-Routen immer mit `route(...)` umhüllen und Projekte über `ownProject` laden (fremde ergeben 404).
+- **MCP** (`src/lib/mcp/*`, `/api/mcp`): Änderungen nur über `changeBook`, das Revision, Sperren und Zwischenstand sichert. Freie Texte in Antworten gehen durch `say`, Fotos nur als `key`. Seiten zählen dort ab 1.
+- **Anthropic-Schlüssel** gehört dem Nutzer (`ai/key.ts`), nie der Umgebung.
+- API-Routen immer mit `route(...)` umhüllen (Ausnahme: `/api/mcp`) und Projekte über `ownProject` laden (fremde ergeben 404).

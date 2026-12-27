@@ -76,6 +76,7 @@ createServer(async (req, res) => {
   if (key !== "mock-key-full" && key !== "mock-limited") return json({ message: "Invalid API key" }, 401);
   if (path === "/api-keys/me") return json({ permissions: key === "mock-key-full" ? ["all"] : ["user.read", "album.read"] });
   if (path === "/users/me") return json({ name: "Testkonto" });
+  if (path === "/people") return json({ people: PEOPLE.map((name) => ({ name, isHidden: false })), hidden: 0, total: PEOPLE.length, hasNextPage: false });
   if (path === "/albums") return json(ALBUMS.map((a) => ({ id: a.id, albumName: a.name, description: "", assetCount: a.count + a.videos, albumThumbnailAssetId: byAlbum.get(a.id)![0].id, startDate: "2026-06-03T08:00:00Z", endDate: "2026-06-08T08:00:00Z", shared: false })));
   if (path === "/search/metadata" || path === "/search/smart") {
     let list = byAlbum.get(body.filter?.albumIds?.any?.[0]) ?? [];

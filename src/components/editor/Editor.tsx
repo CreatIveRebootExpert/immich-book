@@ -11,12 +11,13 @@ import { ExportDialog } from "./ExportDialog";
 import { Inspector } from "./Inspector";
 import { PageStrip } from "./PageStrip";
 import { PrintDialog } from "./PrintDialog";
+import { ReleasesDialog } from "./ReleasesDialog";
 import { SidePanel } from "./SidePanel";
-import { goTo, init, redo, resolveConflict, saveNow, select, undo, useEditor, type InitProps } from "./store";
+import { followServer, goTo, init, redo, resolveConflict, saveNow, select, undo, useEditor, type InitProps } from "./store";
 import { Dialog, IconButton } from "./ui";
 import { VersionsDialog } from "./VersionsDialog";
 
-type Open = "print" | "export" | "auto" | "versions" | null;
+type Open = "print" | "export" | "auto" | "versions" | "releases" | null;
 const SAVE = { saved: "Gespeichert", dirty: "Änderungen …", saving: "Speichert …", error: "Nicht gespeichert", conflict: "Konflikt" };
 
 export function Editor(props: InitProps) {
@@ -54,6 +55,14 @@ export function Editor(props: InitProps) {
     const t = setTimeout(() => void saveNow(), 10_000);
     return () => clearTimeout(t);
   }, [save, saveError]);
+  // Agenten ändern Bücher, während der Editor offen ist. Bei offenem Dialog wartet der neue Stand.
+  useEffect(() => {
+    if (open) return;
+    const look = () => { if (document.visibilityState === "visible") void followServer(); };
+    const t = setInterval(look, 5000);
+    window.addEventListener("focus", look);
+    return () => { clearInterval(t); window.removeEventListener("focus", look); };
+  }, [open]);
   useEffect(() => {
     const hidden = () => { if (document.visibilityState === "hidden") void saveNow(); };
     const leave = (e: BeforeUnloadEvent) => { if (useEditor.getState().save !== "saved") e.preventDefault(); };
@@ -113,6 +122,7 @@ export function Editor(props: InitProps) {
           {[1, 1.5, 2, 3, 4].map((z) => <option key={z} value={z}>{z === 1 ? "Einpassen" : `${z * 100} %`}</option>)}
         </select>
         <button className="btn" onClick={() => setOpen("versions")}>Versionen</button>
+        <button className="btn" onClick={() => setOpen("releases")}>Freigaben</button>
         <button className="btn" onClick={() => setOpen("print")}>Druck</button>
         <button className="btn" onClick={() => setOpen("auto")}>Anordnen</button>
         <button className="btn btn-primary" onClick={() => setOpen("export")}>Export</button>
@@ -127,6 +137,7 @@ export function Editor(props: InitProps) {
       {open === "export" && <ExportDialog onClose={() => setOpen(null)} />}
       {open === "auto" && <AutoDialog onClose={() => setOpen(null)} />}
       {open === "versions" && <VersionsDialog onClose={() => setOpen(null)} />}
+      {open === "releases" && <ReleasesDialog onClose={() => setOpen(null)} />}
       {save === "conflict" && <Conflict />}
     </div>
   );
@@ -150,7 +161,7 @@ function Conflict() {
   const pick = (k: "mine" | "theirs") => { setBusy(true); resolveConflict(k).catch((e: Error) => setError(e.message)).finally(() => setBusy(false)); };
   return (
     <Dialog title="Das Buch wurde woanders geändert" onClose={() => {}}>
-      <p className="mb-4">In einem anderen Fenster wurde inzwischen gespeichert. Wähle, womit du weiterarbeitest. Der andere Stand bleibt unter „Versionen“ erhalten.</p>
+      <p className="mb-4">In einem anderen Fenster oder durch einen Agenten wurde inzwischen gespeichert. Wähle, womit du weiterarbeitest. Der andere Stand bleibt unter „Versionen“ erhalten.</p>
       {error && <p role="alert" className="mb-3 text-danger">{error}</p>}
       <div className="flex gap-2">
         <button className="btn btn-primary" disabled={busy} onClick={() => pick("theirs")}>Gespeicherten Stand laden</button>

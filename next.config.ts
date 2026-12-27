@@ -6,7 +6,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   outputFileTracingExcludes: { "/*": ["./data/**", "./tests/**", "./docs/**", "./.env*"] },
   // Playwright liest browsers.json erst zur Laufzeit, die Abhängigkeitsanalyse findet sie nicht
-  outputFileTracingIncludes: { "/api/projects/[[]id[]]/exports": ["./node_modules/playwright-core/**/*"] },
+  outputFileTracingIncludes: {
+    "/api/projects/[[]id[]]/exports": ["./node_modules/playwright-core/**/*"],
+    "/api/mcp": ["./node_modules/playwright-core/**/*"],
+  },
   devIndicators: false,
   async headers() {
     return [

@@ -1,6 +1,6 @@
 # Fotobuch für Immich
 
-Selbst gehosteter Fotobuch-Editor. Er liest Alben, Personen, Orte und Texterkennung aus deinem Immich, ordnet Fotos regelbasiert oder mit Claude an und erzeugt druckfertige PDFs in sRGB oder CMYK. Immich wird nur gelesen.
+Selbst gehosteter Fotobuch-Editor. Er liest Alben, Personen, Orte und Texterkennung aus deinem Immich, ordnet Fotos an und erzeugt druckfertige PDFs in sRGB oder CMYK. Dein eigener KI-Agent kann ihn über MCP bedienen. Immich wird nur gelesen.
 
 ## Installation mit Docker
 
@@ -19,7 +19,6 @@ In `.env` außerdem setzen:
 | `IMMICH_URL` | Adresse von Immich, aus Sicht des Containers. Läuft es auf demselben Rechner: `http://host.docker.internal:2283` |
 | `APP_URL` | Adresse, unter der die App im Browser geöffnet wird. Weicht sie ab, werden Änderungen abgelehnt |
 | `APP_PORT` | Port auf dem Rechner, Standard 3100 |
-| `ANTHROPIC_API_KEY` | Optional, nur für die Anordnung mit Claude |
 
 Öffne danach `APP_URL`. Das erste Konto wird Admin und legt unter „Einstellungen“ weitere an. Richte es sofort ein, denn bis dahin kann das jeder, der die Seite erreicht. Außerhalb des Heimnetzes gehört ein Reverse-Proxy mit HTTPS davor.
 
@@ -34,13 +33,35 @@ Jeder Nutzer hinterlegt in den Einstellungen einen eigenen API-Key. Nötig sind 
 - Vor dem Export meldet die Prüfung unter anderem zu geringe Auflösung, Text im Sicherheitsabstand und Gesichter im Falz.
 - Das PDF ist kein zertifiziertes PDF/X. Umschläge mit Buchrücken erzeugt die App nicht. Bestelle vor dem ersten Buch einen Probedruck.
 
-## Claude
+## Agent per MCP
 
-„Anordnen“ bietet drei Umfänge: ganzes Buch, eine Seite, nur Texte. Vorher siehst du die geschätzten Kosten, danach einen Vorschlag zum Übernehmen oder Verwerfen. Fotos und Personennamen werden nur gesendet, wenn du es für das jeweilige Buch freigibst. Titel, Texte, Zeiten, Orte und Beschreibungen gehen immer mit. Anthropic speichert Anfragen an das verwendete Modell 30 Tage. Entfernt werden nur Namen, die Immich als Person kennt.
+Die App bringt einen MCP-Server unter `APP_URL/api/mcp` mit. Damit legt dein eigener Agent Bücher an, füllt Seiten, ändert Texte und Effekte, prüft und exportiert. Ein Anthropic-Schlüssel in der App ist nicht nötig.
+
+1. In der App unter „Einstellungen“ › „Zugang für Agenten (MCP)“ einen Zugang erstellen.
+2. Den angezeigten Befehl im Terminal ausführen. Das Token erscheint nur einmal:
+
+   ```sh
+   claude mcp add --transport http fotobuch http://localhost:3100/api/mcp --header "Authorization: Bearer <Token>"
+   ```
+
+   `--scope user` macht den Zugang in allen Projekten verfügbar.
+3. In Claude Code mit `/mcp` prüfen und zum Beispiel schreiben: „Lege aus dem Album Küste ein Fotobuch mit 24 Seiten an.“
+
+- Was der Agent liest, geht an den Anbieter seines Modells: Titel, Zeiten, Orte, Beschreibungen, Schlagworte. Bilder und Personennamen gibst du je Buch im Editor unter „Freigaben“ frei. Ohne Bildfreigabe gestaltet er allein nach Metadaten.
+- Verborgen werden nur Namen, die Immich als Person kennt.
+- Vor seinen ersten Änderungen entsteht ein Zwischenstand unter „Versionen“. Gesperrte Seiten ändert er nicht. Bücher, Konten und Schlüssel kann er nicht löschen.
+- Ein offener Editor übernimmt Änderungen nach einigen Sekunden.
+- Außerhalb des eigenen Rechners nur über HTTPS nutzen, sonst reist das Token im Klartext.
+
+## Anordnung mit Claude (optional)
+
+Standardmäßig aus. Jeder Nutzer kann sie in den Einstellungen mit einem eigenen Anthropic-Schlüssel einschalten und dort wieder abschalten.
+
+„Anordnen“ bietet dann drei Umfänge: ganzes Buch, eine Seite, nur Texte. Vorher siehst du die geschätzten Kosten, danach einen Vorschlag zum Übernehmen oder Verwerfen. Fotos und Personennamen werden nur gesendet, wenn du es für das jeweilige Buch freigibst. Titel, Texte, Zeiten, Orte und Beschreibungen gehen immer mit. Anthropic speichert Anfragen an das verwendete Modell 30 Tage. Entfernt werden nur Namen, die Immich als Person kennt.
 
 ## Sicherung
 
-Alles liegt im Volume `immich-book_data`. Sichere es bei gestoppter App und bewahre `ENCRYPTION_KEY` getrennt auf: Ohne ihn müssen alle Nutzer ihren Immich-Key neu eingeben.
+Alles liegt im Volume `immich-book_data`. Sichere es bei gestoppter App und bewahre `ENCRYPTION_KEY` getrennt auf: Ohne ihn müssen alle Nutzer ihre Schlüssel für Immich und Anthropic neu eingeben.
 
 ```sh
 docker compose stop

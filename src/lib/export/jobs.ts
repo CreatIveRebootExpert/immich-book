@@ -2,6 +2,7 @@ import "server-only";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { nanoid } from "nanoid";
 import { z } from "zod";
+import { HttpError } from "../api";
 import type { Book } from "../book/types";
 import { db } from "../db";
 import { dataPath } from "../files";
@@ -85,6 +86,7 @@ async function work() {
 }
 
 export async function startExport(project: { id: string; document: string }, o: z.infer<typeof exportOptions>) {
+  if (await db.exportJob.count({ where: { projectId: project.id, status: { in: ["QUEUED", "RUNNING"] } } })) throw new HttpError(409, "Für dieses Buch läuft bereits ein Export.");
   // Momentaufnahme: Spätere Änderungen am Buch beeinflussen den laufenden Export nicht.
   return enqueue(project.id, { ...o, book: readBook(project) });
 }

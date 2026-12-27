@@ -17,7 +17,4 @@ export const env = {
     if (key.length !== 32) throw new Error("ENCRYPTION_KEY muss 32 Byte in Base64 enthalten (openssl rand -base64 32).");
     return key;
   },
-  get anthropicKey() {
-    return process.env.ANTHROPIC_API_KEY || "";
-  },
 };

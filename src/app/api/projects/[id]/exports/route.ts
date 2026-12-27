@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { HttpError, route } from "@/lib/api";
+import { route } from "@/lib/api";
 import { db } from "@/lib/db";
 import { exportOptions, recover, startExport } from "@/lib/export/jobs";
 import { dataPath } from "@/lib/files";
@@ -16,6 +16,5 @@ export const GET = route<P>(async (_req, user, { id }) => {
 export const POST = route<P>(async (req, user, { id }) => {
   const project = await ownProject(user, id);
   const o = exportOptions.parse(await req.json());
-  if (await db.exportJob.count({ where: { projectId: id, status: { in: ["QUEUED", "RUNNING"] } } })) throw new HttpError(409, "Für dieses Buch läuft bereits ein Export.");
   return Response.json({ id: (await startExport(project, o)).id }, { status: 202 });
 });

@@ -22,6 +22,11 @@ describe("ImmichClient", () => {
     expect(r.skipped).toBe(1);
     expect(calls[1].body).toMatchObject({ cursor: "abc", filter: { albumIds: { any: ["album"] } } });
   });
+  it("erklärt eine in Immich scheiternde Motivsuche", async () => {
+    const { client } = fake(() => [500, { message: "Internal server error" }]);
+    await expect(client.smartSearch("album", { query: "Berg" })).rejects.toThrow(/Machine-Learning-Modul/);
+    await expect(client.smartSearch("album", { similarTo: "1" })).rejects.toThrow(/Fehler 500/);
+  });
   it.each([
     [401, {}, /lehnt den API-Key ab/],
     [403, { message: "Missing required permission: album.read" }, /album\.read/],

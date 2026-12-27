@@ -11,6 +11,7 @@ import { Dialog } from "./ui";
 export type Proposal = { pages: Page[]; note: string };
 export function AutoDialog({ onClose }: { onClose: () => void }) {
   const project = useEditor((s) => s.project);
+  const ready = useEditor((s) => s.aiReady);
   const doc = useEditor((s) => s.doc);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -39,8 +40,7 @@ export function AutoDialog({ onClose }: { onClose: () => void }) {
         <button className="btn btn-primary" disabled={!!busy} onClick={() => void rules()}>{busy || "Ganzes Buch anordnen"}</button>
       </section>
       {error && <p role="alert" className="mt-3 text-danger">{error}</p>}
-      <hr className="my-5 border-line" />
-      <ClaudeSection busyElsewhere={!!busy} onProposal={setProposal} />
+      {ready && <><hr className="my-5 border-line" /><ClaudeSection busyElsewhere={!!busy} onProposal={setProposal} /></>}
     </Dialog>
   );
 }

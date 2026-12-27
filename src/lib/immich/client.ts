@@ -126,11 +126,26 @@ export class ImmichClient {
 
   /** Semantische Suche (CLIP) oder „ähnliche Bilder“, immer auf das Album beschränkt. */
   async smartSearch(albumId: string, q: { query?: string; similarTo?: string }): Promise<Photo[]> {
-    const page: SearchPage = await this.json("/search/smart", {
+    const page = await this.json<SearchPage>("/search/smart", {
       ...(q.similarTo ? { queryAssetId: q.similarTo } : { query: q.query }),
       filter: { albumIds: { any: [albumId] }, type: { eq: "IMAGE" } }, size: 60, withExif: true, language: "de",
+    }).catch((e: unknown) => {
+      // Bei eingeschalteter Suche, aber stehendem ML-Modul meldet Immich nur einen internen Fehler.
+      if (!q.similarTo && e instanceof HttpError && e.code === "immich_error") throw new HttpError(502, "Die Motivsuche ist in Immich eingeschaltet, scheitert dort aber. Vermutlich läuft das Machine-Learning-Modul nicht.", "immich_ml");
+      throw e;
     });
     return page.assets.items.map(toPhoto);
+  }
+
+  /** Namen aller in Immich benannten Personen, auch der ausgeblendeten */
+  async peopleNames(): Promise<string[]> {
+    const names = new Set<string>();
+    for (let page = 1, more = true; more && page <= 100; page++) {
+      const r = await this.json<{ people: { name: string | null }[]; hasNextPage?: boolean }>(`/people?withHidden=true&size=1000&page=${page}`);
+      for (const p of r.people) if (p.name?.trim()) names.add(p.name.trim());
+      more = !!r.hasNextPage;
+    }
+    return [...names];
   }
 
   async faces(id: string): Promise<Face[]> {

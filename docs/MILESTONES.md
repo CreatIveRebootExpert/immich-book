@@ -2,18 +2,19 @@
 
 Ein Meilenstein ist fertig, wenn alle Kriterien belegt sind, Lint, Typprüfung und Tests durchlaufen und der Browser keine unerwarteten Fehler zeigt. Stand: 27.12.2026.
 
-Geprüft wurde bisher gegen Nachbauten (`tests/mock-immich.ts`, `tests/mock-claude.ts`), nicht gegen den echten Immich-Server und nicht gegen die echte Claude-API. Kriterien, die das verlangen, sind offen.
+Die automatischen Tests laufen gegen Nachbauten (`tests/mock-immich.ts`, `tests/mock-claude.ts`). Dazu kam am 27.12.2026 ein Probelauf mit dem Testalbum auf dem echten Immich (v4.0.1, 189 Fotos). Die echte Claude-API und ein echter Agent sind noch nicht geprüft; Kriterien, die das verlangen, sind offen.
 
 | Meilenstein | Stand |
 |---|---|
 | M0 Grundgerüst und Login | fertig |
-| M1 Immich | mit Nachbau belegt, Prüfung am Testalbum offen |
+| M1 Immich | am Testalbum geprüft; Motivsuche, Ort und OCR dort offen |
 | M2 Druckeinstellungen | fertig |
 | M3 Editor | fertig |
 | M4 Text, Hintergründe, Effekte | fertig |
 | M5 Druckexport | fertig |
 | M6 Automatische Anordnung | mit Nachbau belegt, echter Claude-Lauf offen |
-| M7 Gesamtabnahme | im Container mit Nachbauten belegt, Abschluss nach M1 und M6 |
+| M7 Gesamtabnahme | im Container mit Nachbauten belegt, Abschluss nach M1, M6 und M8 |
+| M8 MCP und Claude-Key als Option | umgesetzt und mit Testclient belegt, echter Agent offen |
 
 ## M0
 - [x] `npm run dev` und `docker compose up` liefern eine funktionierende Anmeldung (`ablauf.spec.ts`, Chrome)
@@ -22,9 +23,9 @@ Geprüft wurde bisher gegen Nachbauten (`tests/mock-immich.ts`, `tests/mock-clau
 
 ## M1
 - [x] Ungültiger Key und fehlende Rechte ergeben je eine verständliche Meldung (Nachbau)
-- [ ] Bildzahl des Testalbums stimmt mit Immich überein, auch über Seitengrenzen (Nachbau: 48 und 200 Fotos)
-- [ ] Gesichtsrahmen liegen richtig, auch bei gedrehten Bildern; Personen, OCR, EXIF, Ort (Nachbau: ja)
-- [ ] Semantische Suche; ohne ML ausgeblendet (Nachbau: v3.2 und v4, mit und ohne ML)
+- [x] Bildzahl des Testalbums stimmt mit Immich überein (189), auch über Seitengrenzen (Nachbau: 48 und 200 Fotos)
+- [ ] Gesichtsrahmen, Personen, OCR, EXIF, Ort. Am Testalbum belegt: Rahmen (Sichtprüfung, Hoch- und Querformat), Personen, EXIF. Ort und OCR nur im Nachbau, das Album enthält beides nicht
+- [ ] Semantische Suche; ohne ML ausgeblendet (Nachbau: v3.2 und v4, mit und ohne ML). Auf dem echten Server geht die Ähnlichkeitssuche; die Motivsuche beantwortet Immich mit Fehler 500, die App meldet das verständlich
 - [x] Der API-Key taucht in keiner Browser-Antwort auf
 
 ## M2
@@ -62,6 +63,43 @@ Geprüft wurde bisher gegen Nachbauten (`tests/mock-immich.ts`, `tests/mock-clau
 
 ## M7
 - [x] Ablauf im Container: Konto, Key, Album, Auto-Layout, Claude, Nacharbeit, CMYK-Export, Neustart, Konto löschen (`npm run test:docker`, mit Nachbauten)
-- [ ] Derselbe Ablauf mit echtem Immich und Claude
+- [ ] Derselbe Ablauf mit echtem Immich und Claude (mit echtem Immich, außerhalb des Containers: Album, Auto-Layout, Prüfung und sRGB-Export mit 48 Seiten in 10 s)
 - [x] Sicherheitsdurchsicht: alle Routen verlangen Anmeldung und prüfen Besitz, Uploads werden am Inhalt erkannt und unter eigenem Namen abgelegt, Keys sind verschlüsselt. Bekannt: `npm audit` meldet 4 Einträge mit Stufe „high“ in Prismas Kommandozeilenwerkzeug (`effect`, `deepmerge-ts`). Es läuft nur bei Migrationen mit eigenen Dateien und verarbeitet keine Eingaben von Nutzern. Behoben erst mit dem Umstieg auf Prisma 8.
 - [x] README deckt Installation, Rechte, Sicherung und Aktualisierung ab
+
+## M8: Bedienung per MCP und Claude-Key als Option (Ergänzung vom 27.12.2026)
+
+**Ziel:** Ein eigener Agent (zum Beispiel Claude Code) gestaltet Bücher über MCP. Er übernimmt dabei selbst die Rolle, die sonst die eingebaute Claude-Anordnung hat. Ein Anthropic-Key ist dafür nicht nötig.
+
+**MCP-Server**
+- Endpunkt `/api/mcp` in derselben App (Streamable HTTP, `@modelcontextprotocol/sdk`), also auch im Docker-Container ohne Zusatzdienst.
+- Anmeldung mit persönlichem Zugriffstoken: in den Einstellungen erzeugen, einmal sichtbar, nur als Hash gespeichert, mit Ablaufdatum, „nur lesen“ oder „lesen und ändern“, jederzeit widerrufbar. Ein Token sieht nur die Bücher seines Kontos.
+- Der Agent bekommt weder Immich- noch Anthropic-Key.
+- Werkzeuge:
+
+| Zweck | Werkzeuge |
+|---|---|
+| Lesen | Alben, Bücher, Fotos mit Metadaten, Motivsuche, Vorlagen, Hintergründe, Schriften |
+| Sehen | Seite als Bild, einzelnes Foto verkleinert |
+| Gestalten | Buch anlegen, Seiten per Vorlage füllen, ganzes Buch regelbasiert anordnen, Texte, Hintergrund, Effekte und einzelne Elemente ändern |
+| Drucken | Druckeinstellungen, Druckprüfung, Export starten, Fortschritt, Download-Link |
+| Absichern | Zwischenstand anlegen und wiederherstellen |
+
+- Jede Änderung nennt die Revision, auf der sie beruht; veraltete werden abgelehnt. Vor der ersten Änderung einer Agentensitzung entsteht automatisch ein Zwischenstand. Ein offener Editor zeigt den neuen Stand oder meldet einen Konflikt.
+- Gesperrte Seiten kann der Agent nicht ändern. Bücher löschen, Konten und Keys gibt es über MCP nicht.
+- **Datenschutz:** Was der Agent liest, geht an dessen Modellanbieter. Es gelten dieselben Freigaben je Buch wie bei Claude: Fotos, Seitenbilder und Personennamen erst nach Freigabe in der App, nicht durch den Agenten.
+
+**Anthropic-Key als Option**
+- Die eingebaute Claude-Anordnung ist standardmäßig aus und dann im Editor nicht zu sehen.
+- Jeder Nutzer kann sie in den Einstellungen einschalten und seinen eigenen Key hinterlegen (verschlüsselt wie der Immich-Key, widerrufbar). `ANTHROPIC_API_KEY` in `.env` entfällt.
+
+**Kriterien**
+- [ ] Ein echter Agent legt über MCP ein Buch aus dem Testalbum an, gestaltet, prüft und exportiert es, ohne Anthropic-Key (mit Testclient und Nachbau: ja, `6-mcp.spec.ts`)
+- [x] Ungültige, abgelaufene und widerrufene Token werden abgelehnt; „nur lesen“ kann nichts ändern; fremde Bücher ergeben „nicht gefunden“
+- [x] Ohne Freigabe enthält keine MCP-Antwort Bilder oder Personennamen (Test an der Antwort)
+- [x] Mindestabstände, gesperrte Seiten und Revisionen gelten wie im Editor; der Zwischenstand stellt den Ausgangsstand exakt wieder her
+- [x] Ohne aktivierten Key ist die Claude-Anordnung unsichtbar, die API lehnt sie ab, alles andere funktioniert
+- [x] Key hinterlegen, abschalten und entfernen wirkt sofort; der Key taucht in keiner Antwort auf
+- [x] README beschreibt die Einrichtung für Claude Code; der Gesamtablauf im Container enthält MCP
+
+Belege: `6-mcp.spec.ts`, `edits.test.ts`, `ablauf.spec.ts`. Verborgen werden nur Namen, die Immich als Person kennt.

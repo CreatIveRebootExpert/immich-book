@@ -4,7 +4,7 @@ import type { GetMetrics } from "../render/text";
 import { h, toSvgString, type Node } from "../render/nodes";
 import { pageNodes, type RenderContext } from "../render/page";
 
-export type SheetOptions = { layout: "pages" | "spreads"; marks: boolean };
+export type SheetOptions = { layout: "pages" | "spreads"; marks: boolean; /** nur den Bogen mit dieser Seite */ only?: number };
 /** Ein Druckbogen in mm: media umschließt Schnittmarken, bleed den Beschnitt, trim das Endformat. */
 export type Sheet = { media: { w: number; h: number }; trim: Rect; bleed: Rect; svg: string; pages: number[] };
 
@@ -14,7 +14,7 @@ export function buildSheets(book: Book, o: SheetOptions, metrics: GetMetrics, im
   // Marken stehen außerhalb des Beschnitts, damit nach dem Schneiden nichts davon übrig bleibt.
   const slug = o.marks ? 8 : 0;
   const groups: (number | null)[][] = o.layout === "spreads" ? spreads(book.pages.length) : book.pages.map((_, i) => [i]);
-  return groups.map((group) => {
+  return groups.filter((g) => o.only === undefined || g.includes(o.only)).map((group) => {
     const pages = group.filter((p): p is number => p !== null);
     const trimW = print.width * (pages.length === 2 ? 2 : 1);
     const trim = { x: slug + b, y: slug + b, w: trimW, h: print.height };

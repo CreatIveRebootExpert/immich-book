@@ -138,3 +138,14 @@ export function loadBook(book: Pick<Book, "print" | "pages" | "assets">) {
   change((d) => { d.print = book.print; d.pages = book.pages; });
   set((s) => ({ selection: [], cropping: null, page: Math.min(s.page, book.pages.length - 1) }));
 }
+
+/** Übernimmt einen neueren Stand vom Server, solange hier nichts Ungespeichertes liegt. Rückgängig führt zum vorigen Stand. */
+export async function followServer() {
+  const { project, revision, save, base } = get();
+  if (save !== "saved" || base) return;
+  const r = await api<{ revision: number; book?: Book }>(`/api/projects/${project.id}?since=${revision}`).catch(() => null);
+  const now = get();
+  if (!r?.book || now.save !== "saved" || now.base || now.revision !== revision || now.project.id !== project.id) return;
+  loadBook(r.book);
+  set({ revision: r.revision, save: "saved" });
+}

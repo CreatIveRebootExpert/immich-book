@@ -2,7 +2,6 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
-import { env } from "../env";
 
 export const MODEL = "claude-opus-5-6";
 export const MAX_TOKENS = 20_000;
@@ -13,10 +12,20 @@ export const PRICE = { input: 4 / 1e6, output: 20 / 1e6 };
 export class AiError extends Error {}
 
 export type Image = { alias: string; jpeg: Buffer };
-export type Ask<T> = { system: string; prompt: string; images: Image[]; schema: z.ZodType<T>; signal: AbortSignal; onText?: (soFar: string) => void };
+export type Ask<T> = { apiKey: string; system: string; prompt: string; images: Image[]; schema: z.ZodType<T>; signal: AbortSignal; onText?: (soFar: string) => void };
+
+/** Fragt nur die Modellbeschreibung ab, das kostet nichts. */
+export async function verifyKey(apiKey: string): Promise<void> {
+  try {
+    await new Anthropic({ apiKey, maxRetries: 1, timeout: 20_000 }).models.retrieve(MODEL);
+  } catch (e) {
+    if (e instanceof Anthropic.NotFoundError) throw new AiError(`Dieser Schlüssel hat keinen Zugriff auf das Modell ${MODEL}.`);
+    throw explain(e);
+  }
+}
 
 export async function ask<T>(o: Ask<T>): Promise<{ value: T; cost: number }> {
-  const client = new Anthropic({ apiKey: env.anthropicKey, maxRetries: 2, timeout: 10 * 60_000 });
+  const client = new Anthropic({ apiKey: o.apiKey, maxRetries: 2, timeout: 10 * 60_000 });
   const content: Anthropic.Beta.BetaContentBlockParam[] = [
     ...o.images.flatMap((i): Anthropic.Beta.BetaContentBlockParam[] => [
       { type: "text", text: `Foto ${i.alias}:` },
@@ -52,7 +61,7 @@ export async function ask<T>(o: Ask<T>): Promise<{ value: T; cost: number }> {
 function explain(e: unknown): unknown {
   if (e instanceof Anthropic.APIUserAbortError) return e;
   if (e instanceof Anthropic.RateLimitError) return new AiError("Das Anfragelimit bei Anthropic ist erreicht. Bitte in ein paar Minuten noch einmal versuchen.");
-  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new AiError("Anthropic lehnt den API-Key des Servers ab. Bitte ANTHROPIC_API_KEY prüfen.");
+  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new AiError("Anthropic lehnt den Schlüssel ab. Bitte in den Einstellungen prüfen.");
   if (e instanceof Anthropic.PaymentRequiredError) return new AiError("Das Guthaben bei Anthropic reicht nicht aus.");
   if (e instanceof Anthropic.ContentTooLargeError) return new AiError("Die Anfrage ist zu groß. Versuche es ohne Bilder.");
   if (e instanceof Anthropic.APIConnectionError) return new AiError("Anthropic ist nicht erreichbar.");
