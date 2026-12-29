@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { setCustomFonts } from "@/lib/fonts/browser";
 import { api } from "@/lib/fetcher";
@@ -26,6 +27,8 @@ const SAVE = { saved: "Gespeichert", dirty: "Änderungen …", saving: "Speicher
 
 export function Editor(props: InitProps) {
   useState(() => { setCustomFonts(props.fonts); init(props); });
+  const router = useRouter();
+  const id = props.project.id;
   const title = useEditor((s) => s.project.title);
   const save = useEditor((s) => s.save);
   const saveError = useEditor((s) => s.saveError);
@@ -141,6 +144,8 @@ export function Editor(props: InitProps) {
         <button className="btn" onClick={() => setOpen("series")}>Serien</button>
         <button className="btn" onClick={() => setOpen("releases")}>Freigaben</button>
         <button className="btn" onClick={() => setOpen("print")}>Druck</button>
+        {/* Erst speichern, damit die Vorschau den letzten Stand zeigt */}
+        <button className="btn" onClick={() => void saveNow().then(() => router.push(`/projects/${id}/preview`))}>3D-Vorschau</button>
         <button className="btn" onClick={() => setOpen("auto")}>Anordnen</button>
         <button className="btn btn-primary" onClick={() => setOpen("export")}>Export</button>
       </header>

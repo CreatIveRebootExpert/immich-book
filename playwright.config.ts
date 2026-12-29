@@ -11,7 +11,7 @@ export default defineConfig({
   // Das erste Konto muss vor allem anderen entstehen; die Leistungsmessung läuft zuletzt und allein.
   projects: [
     { name: "konten", testMatch: /1-.*spec/, fullyParallel: false },
-    { name: "ablaeufe", testMatch: /[2356789]-.*spec/, dependencies: ["konten"] },
+    { name: "ablaeufe", testMatch: /([2356789]|10)-.*spec/, dependencies: ["konten"] },
     { name: "leistung", testMatch: /4-.*spec/, dependencies: ["ablaeufe"] },
   ],
   reporter: [["list"]],

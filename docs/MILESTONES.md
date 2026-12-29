@@ -182,3 +182,17 @@ Belege: `rhythm.test.ts`; Sichtprüfung im Browser mit dem großen Testalbum.
 - [ ] Serien und Schwellen am echten Buch per Sichtprüfung
 
 Belege: `series.test.ts`, `9-assistent.spec.ts`, `5-claude.spec.ts`.
+
+## M11: Bibliothek in 3D
+
+- [x] Startseite als Raum: eigene Bücher im Regal (Rücken mit Titel, Farbe und Schrift des Buchstils, Dicke nach Seitenzahl), je Druckformat ein Blanko auf dem Tisch
+- [x] Buch anklicken: Bearbeiten, Durchblättern, Löschen; Blanko öffnet den Assistenten mit diesem Format
+- [x] Holzfigur als KI-Agent: wartet ohne Zugang, überlegt mit Zugang, hält das Buch, das ein Agent in den letzten 10 Minuten geändert hat
+- [x] Klick auf die Figur öffnet ein halbtransparentes Fenster mit dem MCP-Zugang; solange das Token zu sehen ist, schließt nur ✕
+- [x] 3D-Vorschau zum Durchblättern, mit denselben Seitenbildern wie Druck und `view_page`
+- [x] Listenansicht für Tastatur, Vorlesen, schmale Fenster und Geräte ohne WebGL; bei „weniger Bewegung“ steht die Figur still und die Seiten blenden
+- [x] Alles im Code modelliert, keine externen Modelle, Schriften oder Abrufe; three.js lädt nur auf Startseite und Vorschau
+- [ ] Gefällt mit den eigenen Büchern (Sichtprüfung)
+- [ ] Flüssig auf dem eigenen Rechner und Tablet
+
+Belege: `10-bibliothek.spec.ts`; Sichtprüfung per Bildschirmfoto mit dem Test-Immich.

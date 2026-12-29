@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/projects/[[]id[]]/exports": ["./node_modules/playwright-core/**/*"],
     "/api/mcp": ["./node_modules/playwright-core/**/*"],
+    "/api/projects/[[]id[]]/preview/[[]sheet[]]": ["./node_modules/playwright-core/**/*"],
   },
   devIndicators: false,
   async headers() {

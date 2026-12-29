@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { avoidBlocked } from "@/lib/book/blocked";
 import { pageLabel } from "@/lib/book/cover";
 import { facingIndex, pagePrint, pageSide } from "@/lib/book/geometry";
-import { DEFAULT_PRINT } from "@/lib/book/presets";
+import { DEFAULT_PRINT, FORMATS } from "@/lib/book/presets";
 import { chosenStyle, composeBook, selectPhotos, styledBook, type DesignChoice } from "@/lib/book/setup";
 import type { Asset, Book } from "@/lib/book/types";
 import { styleFonts } from "@/lib/design/apply";
@@ -44,7 +44,7 @@ const COVERS: { id: CoverSetup["design"]; name: string; hint: string }[] = [
 
 const day = (s: string | null) => (s ? new Date(s).toLocaleDateString("de-DE") : "");
 
-export function BookWizard({ icc, fonts, aiReady }: { icc: { id: string; name: string }[]; fonts: CustomFont[]; aiReady: boolean }) {
+export function BookWizard({ icc, fonts, aiReady, format }: { icc: { id: string; name: string }[]; fonts: CustomFont[]; aiReady: boolean; format?: string }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [albums, setAlbums] = useState<Album[] | null>(null);
@@ -60,7 +60,10 @@ export function BookWizard({ icc, fonts, aiReady }: { icc: { id: string; name: s
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
   const [overline, setOverline] = useState<string | null>(null);
-  const [print, setPrint] = useState(DEFAULT_PRINT);
+  const [print, setPrint] = useState(() => {
+    const f = FORMATS.find((f) => f.id === format);
+    return f ? { ...DEFAULT_PRINT, width: f.width, height: f.height } : DEFAULT_PRINT;
+  });
   const [density, setDensity] = useState<(typeof DENSITIES)[number]["id"]>("normal");
   const [variety, setVariety] = useState<Variety>("varied");
   const [ownPages, setOwnPages] = useState<number | null>(null);

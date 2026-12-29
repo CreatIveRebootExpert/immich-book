@@ -26,6 +26,14 @@ In `.env` außerdem setzen:
 
 Jeder Nutzer hinterlegt in den Einstellungen einen eigenen API-Key. Nötig sind nur Leserechte: `user.read`, `album.read`, `asset.read`, `asset.view`, `asset.download`, `face.read`, `person.read`. Der Key liegt verschlüsselt in der Datenbank und wird nie an den Browser geschickt.
 
+## Startseite
+
+Die Startseite ist ein Raum: Im Regal stehen deine Bücher, auf dem Tisch liegt je Format ein Blanko für ein neues. Ein Klick auf ein Buch zieht es heraus (Bearbeiten, Durchblättern, Löschen). Die Holzfigur ist dein KI-Agent; ein Klick auf sie öffnet den MCP-Zugang. Hat ein Agent in den letzten 10 Minuten ein Buch geändert, hält sie es in der Hand.
+
+„Durchblättern“, im Editor „3D-Vorschau“, zeigt das Buch zum Blättern: ziehen, klicken oder Pfeiltasten.
+
+Oben rechts wechselst du zwischen „Raum“ und „Liste“. Auf schmalen Fenstern und ohne WebGL ist die Liste voreingestellt.
+
 ## Neues Buch
 
 Ein Assistent fragt nacheinander Album, gesperrte Personen, Serien, Titel, Druckformat, Umfang, Gestaltung (Buchstil, Schriften, Titelseite) und Kapitel ab und zeigt dabei eine Vorschau. Danach ist das Buch fertig angeordnet. „Leeres Buch anlegen“ überspringt die Anordnung.

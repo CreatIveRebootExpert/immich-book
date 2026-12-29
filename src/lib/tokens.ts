@@ -24,3 +24,11 @@ export async function authenticate(req: Request): Promise<{ user: User; token: A
   if (!token.lastUsedAt || Date.now() - token.lastUsedAt.getTime() > 60_000) await db.accessToken.updateMany({ where: { id: token.id }, data: { lastUsedAt: new Date() } });
   return { user, token };
 }
+
+const day = (d: Date) => d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+/** Die Zugänge eines Nutzers für die Anzeige, ohne Hash */
+export async function accessList(userId: string) {
+  const now = new Date();
+  const rows = await db.accessToken.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
+  return rows.map((a) => ({ id: a.id, name: a.name, canWrite: a.canWrite, expired: a.expiresAt <= now, expires: day(a.expiresAt), lastUsed: a.lastUsedAt && day(a.lastUsedAt) }));
+}

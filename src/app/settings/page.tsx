@@ -8,20 +8,19 @@ import { aiReady } from "@/lib/ai/key";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { requireUser } from "@/lib/session";
+import { accessList } from "@/lib/tokens";
 import { createUserAction, deleteUserAction } from "../actions";
 
 export const metadata = { title: "Einstellungen" };
 
-const day = (d: Date) => d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 export default async function SettingsPage() {
   const me = await requireUser();
   const [users, icc, fonts, access] = await Promise.all([
     me.role === "ADMIN" ? db.user.findMany({ select: { id: true, username: true, role: true }, orderBy: { createdAt: "asc" } }) : [],
     db.iccProfile.findMany({ where: { ownerId: me.id }, select: { id: true, name: true, colorSpace: true } }),
     db.font.findMany({ where: { ownerId: me.id }, select: { id: true, family: true } }),
-    db.accessToken.findMany({ where: { userId: me.id }, orderBy: { createdAt: "asc" } }),
+    accessList(me.id),
   ]);
-  const now = new Date();
   return (
     <>
       <Header username={me.username} />
@@ -34,7 +33,7 @@ export default async function SettingsPage() {
         <section className="card p-5">
           <h2 className="mb-1 text-lg font-semibold">Zugang für Agenten (MCP)</h2>
           <p className="mb-3 text-muted">Damit gestaltet dein eigener Agent, zum Beispiel Claude Code, Bücher in dieser App. Ein Anthropic-Schlüssel ist dafür nicht nötig.</p>
-          <AgentAccess endpoint={`${env.appUrl}/api/mcp`} items={access.map((a) => ({ id: a.id, name: a.name, canWrite: a.canWrite, expired: a.expiresAt <= now, expires: day(a.expiresAt), lastUsed: a.lastUsedAt && day(a.lastUsedAt) }))} />
+          <AgentAccess endpoint={`${env.appUrl}/api/mcp`} items={access} />
         </section>
         <section className="card p-5">
           <h2 className="mb-1 text-lg font-semibold">Anordnung mit Claude</h2>

@@ -1,12 +1,13 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/fetcher";
 
 export type Access = { id: string; name: string; canWrite: boolean; expired: boolean; expires: string; lastUsed: string | null };
 const DAYS = [[30, "30 Tage"], [90, "90 Tage"], [365, "1 Jahr"]] as const;
 
-export function AgentAccess({ items, endpoint }: { items: Access[]; endpoint: string }) {
+/** `onSecret` meldet, ob gerade ein Token im Klartext zu sehen ist. */
+export function AgentAccess({ items, endpoint, onSecret }: { items: Access[]; endpoint: string; onSecret?: (shown: boolean) => void }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [canWrite, setCanWrite] = useState(true);
@@ -14,6 +15,7 @@ export function AgentAccess({ items, endpoint }: { items: Access[]; endpoint: st
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => onSecret?.(!!token), [token, onSecret]);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
