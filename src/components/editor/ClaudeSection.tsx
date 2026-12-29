@@ -1,20 +1,21 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { AiEstimate, AiEvent, AiRequest } from "@/lib/ai/schema";
+import type { AiEstimate, AiRequest } from "@/lib/ai/schema";
 import type { Asset } from "@/lib/book/types";
 import { api } from "@/lib/fetcher";
+import type { Variety } from "@/lib/layout/rhythm";
+import { dollars, runClaude } from "../claude";
 import type { Proposal } from "./AutoDialog";
 import { ReleaseBoxes } from "./ReleasesDialog";
 import { addAssets, saveNow, useEditor } from "./store";
 
-const MODES: { id: AiRequest["mode"]; name: string }[] = [{ id: "book", name: "Ganzes Buch" }, { id: "page", name: "Diese Seite" }, { id: "texts", name: "Nur Texte" }];
-const dollars = (v: number) => `${v.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+const MODES: { id: AiRequest["mode"]; name: string }[] = [{ id: "chapters", name: "Sparsam (nur Kapiteltexte)" }, { id: "book", name: "Ganzes Buch" }, { id: "page", name: "Diese Seite" }, { id: "texts", name: "Nur Texte" }];
 
-export function ClaudeSection({ busyElsewhere, onProposal }: { busyElsewhere: boolean; onProposal: (p: Proposal) => void }) {
+export function ClaudeSection({ busyElsewhere, variety, onProposal }: { busyElsewhere: boolean; variety: Variety; onProposal: (p: Proposal) => void }) {
   const project = useEditor((s) => s.project);
   const page = useEditor((s) => s.page);
   const locked = useEditor((s) => s.doc.pages[s.page]?.locked);
-  const [mode, setMode] = useState<AiRequest["mode"]>("book");
+  const [mode, setMode] = useState<AiRequest["mode"]>("chapters");
   const [wish, setWish] = useState("");
   const [guess, setGuess] = useState<AiEstimate | null>(null);
   const [error, setError] = useState("");
@@ -43,30 +44,12 @@ export function ClaudeSection({ busyElsewhere, onProposal }: { busyElsewhere: bo
     setProgress({ text: "Wird vorbereitet …", done: 0, total: 0 });
     try {
       const { revision, doc } = useEditor.getState();
-      const res = await fetch(`${base}/ai/run`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode, page, wish, revision }), signal: c.signal });
-      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error ?? `Fehler ${res.status}`);
-      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-      let rest = "", finished = false;
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        const lines = (rest + value).split("\n");
-        rest = lines.pop()!;
-        for (const line of lines) {
-          const e = JSON.parse(line) as AiEvent;
-          if (e.type === "progress") setProgress(e);
-          else if (e.type === "error") throw new Error(e.message);
-          else {
-            finished = true;
-            const known = useEditor.getState().assets;
-            const ids = [...new Set(e.pages.flatMap((p) => p.page.elements.flatMap((x) => (x.type === "photo" && x.assetId && !known[x.assetId] ? [x.assetId] : []))))];
-            if (ids.length) addAssets((await api<{ assets: Asset[] }>(`${base}/assets`, { body: { ids }, signal: c.signal })).assets);
-            const fresh = new Map(e.pages.map((p) => [p.index, p.page]));
-            onProposal({ pages: doc.pages.map((p, i) => fresh.get(i) ?? p), note: `${e.note} Kosten etwa ${dollars(e.cost)}.` });
-          }
-        }
-      }
-      if (!finished) throw new Error("Die Verbindung ist abgebrochen. Das Buch bleibt unverändert.");
+      const e = await runClaude(project.id, { mode, page, wish, revision, variety }, c.signal, setProgress);
+      const known = useEditor.getState().assets;
+      const ids = [...new Set(e.pages.flatMap((p) => p.page.elements.flatMap((x) => (x.type === "photo" && x.assetId && !known[x.assetId] ? [x.assetId] : []))))];
+      if (ids.length) addAssets((await api<{ assets: Asset[] }>(`${base}/assets`, { body: { ids }, signal: c.signal })).assets);
+      const fresh = new Map(e.pages.map((p) => [p.index, p.page]));
+      onProposal({ pages: doc.pages.map((p, i) => fresh.get(i) ?? p), note: `${e.note} Kosten etwa ${dollars(e.cost)}.` });
     } catch (e) {
       setError(c.signal.aborted ? "Abgebrochen. Das Buch bleibt unverändert." : (e as Error).message);
     } finally {
@@ -83,16 +66,18 @@ export function ClaudeSection({ busyElsewhere, onProposal }: { busyElsewhere: bo
             <label key={m.id} className="flex items-center gap-1.5"><input type="radio" name="ai-mode" className="accent-accent" checked={mode === m.id} onChange={() => setMode(m.id)} />{m.name}{m.id === "page" && ` (${page + 1}${locked ? ", gesperrt" : ""})`}</label>
           ))}
         </div>
-        <label className="block"><span className="label">Wunsch (optional)</span>
-          <textarea className="field" rows={2} maxLength={1000} value={wish} onChange={(e) => setWish(e.target.value)} placeholder="Zum Beispiel: ruhig und großzügig, Kapitel nach Orten" />
+        <label className="block"><span className="label">{mode === "chapters" ? "Anlass oder Wunsch zu den Texten (optional)" : "Wunsch (optional)"}</span>
+          <textarea className="field" rows={2} maxLength={1000} value={wish} onChange={(e) => setWish(e.target.value)} placeholder={mode === "chapters" ? "Zum Beispiel: unsere erste Reise mit dem Zelt, locker erzählt" : "Zum Beispiel: ruhig und großzügig, Kapitel nach Orten"} />
         </label>
         <div className="space-y-1.5 rounded-md border border-line p-3">
-          <p>An Anthropic gehen immer: Buchtitel, vorhandene Texte, Zeit, Ort, Beschreibung, Schlagworte, Bewertung und Zahl der Gesichter.</p>
-          <ReleaseBoxes />
+          {mode === "chapters"
+            ? <p>Die App ordnet selbst an, Claude schreibt nur die Kapiteltexte. An Anthropic gehen Buchtitel und je Kapitel Zeitraum, Orte, Fotozahl, einige Beschreibungen und Schlagworte, nie Fotos.</p>
+            : <p>An Anthropic gehen immer: Buchtitel, vorhandene Texte, Zeit, Ort, Beschreibung, Schlagworte, Bewertung und Zahl der Gesichter.</p>}
+          <ReleaseBoxes images={mode !== "chapters"} />
           <p className="text-xs text-muted">Anthropic speichert Anfragen an dieses Modell 30 Tage. Die Auswahl gilt nur für dieses Buch, dort auch für Agenten.</p>
         </div>
       </fieldset>
-      {guess && !progress && <p data-testid="ai-estimate">{guess.photos} Fotos{guess.images ? ", mit Bildern" : ", nur Metadaten"}{guess.parts > 1 ? `, ${guess.parts} Abschnitte` : ""}. Geschätzt etwa {dollars(guess.cost)}, höchstens etwa {dollars(guess.maxCost)}.</p>}
+      {guess && !progress && <p data-testid="ai-estimate">{guess.photos} Fotos{guess.chapters ? ` in ${guess.chapters} Kapiteln` : ""}{guess.images ? ", mit Bildern" : ", nur Metadaten"}{guess.parts > 1 ? `, ${guess.parts} Abschnitte` : ""}. Geschätzt etwa {dollars(guess.cost)}, höchstens etwa {dollars(guess.maxCost)}.</p>}
       {progress ? (
         <div className="space-y-2" role="status">
           <p>{progress.text}{progress.done ? ` ${progress.done} von ${progress.total}` : ""}</p>

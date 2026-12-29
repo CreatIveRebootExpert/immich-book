@@ -11,7 +11,8 @@ import { sizedStyle, styleById, STYLES } from "../design/styles";
 import { svgToArt } from "../design/svg";
 import type { GetMetrics } from "../render/text";
 import { mainFont, readable, templateFont } from "../ai/plan";
-import { applyTemplate, autoLayout, rankTemplates, smartCrop } from "../layout/solver";
+import { arrangeBook, type Chapter, type Variety } from "../layout/chapters";
+import { applyTemplate, rankTemplates, smartCrop } from "../layout/solver";
 import { MAX_PHOTOS, templateById } from "../layout/templates";
 
 /** Fehler, dessen Meldung der Agent lesen und beheben kann */
@@ -85,12 +86,12 @@ export function fillPages(book: Book, list: z.infer<typeof fillInput>[], asset: 
 }
 
 /** Regelbasierte Anordnung; bei einem Seitenbereich bleiben die übrigen Seiten und ihre Fotos unberührt. */
-export function arrange(book: Book, photos: Asset[], title: string, makeId: () => string, range?: { from: number; to: number }): { book: Book; omitted: number } {
+export function arrange(book: Book, photos: Asset[], title: string, makeId: () => string, range?: { from: number; to: number }, options: { chapters?: boolean; variety?: Variety; metrics?: GetMetrics } = {}): { book: Book; omitted: number; chapters: Chapter[] } {
   if (range && (range.from > range.to || range.to > book.pages.length)) fail(`Der Bereich ${range.from} bis ${range.to} passt nicht zu ${book.pages.length} Seiten.`);
   const inside = (i: number) => !range || (i >= range.from - 1 && i <= range.to - 1);
   if (!book.pages.some((p, i) => inside(i) && !p.locked)) fail("Alle diese Seiten sind gesperrt.");
-  const r = autoLayout({ pages: book.pages.map((p, i) => (inside(i) ? p : { ...p, locked: true })), photos, print: book.print, style: book.style, title, makeId });
-  return { book: { ...book, pages: r.pages.map((p, i) => ({ ...p, locked: book.pages[i].locked })) }, omitted: r.omitted };
+  const r = arrangeBook({ pages: book.pages.map((p, i) => (inside(i) ? p : { ...p, locked: true })), photos, print: book.print, style: book.style, title, makeId, ...options });
+  return { book: { ...book, pages: r.pages.map((p, i) => ({ ...p, locked: book.pages[i].locked })) }, omitted: r.omitted, chapters: r.chapters };
 }
 
 const unit = z.number().min(0).max(1);

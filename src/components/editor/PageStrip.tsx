@@ -1,19 +1,10 @@
 "use client";
-import { memo, useDeferredValue, useEffect, useRef } from "react";
+import { useDeferredValue, useEffect, useRef } from "react";
 import { spreadLabel } from "@/lib/book/cover";
-import { coverPages, facingIndex, pagePrint, pageSide, spreads, type Side } from "@/lib/book/geometry";
-import type { Asset, Page, PrintSettings } from "@/lib/book/types";
-import { PageLayer } from "../render/PageLayer";
+import { coverPages, facingIndex, pagePrint, pageSide, spreads } from "@/lib/book/geometry";
+import { MiniPage } from "../render/PageLayer";
 import { addPages, deletePages, moveSpread } from "./actions";
 import { goTo, useEditor } from "./store";
-
-export const MiniPage = memo(function MiniPage({ page, facing, side, print, assets, scope }: { page: Page; facing?: Page | null; side: Side; print: PrintSettings; assets: Record<string, Asset>; scope: string }) {
-  return (
-    <svg viewBox={`0 0 ${print.width} ${print.height}`} className="block h-full max-w-full bg-white" style={{ aspectRatio: `${print.width}/${print.height}` }} aria-hidden>
-      <g pointerEvents="none"><PageLayer page={page} facing={facing} side={side} print={print} assets={assets} size="thumb" scope={scope} /></g>
-    </svg>
-  );
-});
 
 export function PageStrip() {
   const live = useEditor((s) => s.doc);

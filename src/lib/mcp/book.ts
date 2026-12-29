@@ -2,12 +2,14 @@ import "server-only";
 import type { AccessToken, Project, User } from "@prisma/client";
 import { hideNames, type Privacy } from "../ai/plan";
 import { HttpError } from "../api";
+import { leftOut } from "../book/blocked";
 import type { Asset, Book } from "../book/types";
 import { sha256 } from "../crypto";
 import { preflight } from "../export/preflight";
 import { loadFonts, usedFonts } from "../fonts/server";
 import { albumAssets, knownPeople } from "../immich/assets";
-import { ownProject, readBook, saveByAgent } from "../projects";
+import { blockedPeople, ownProject, readBook, saveByAgent, seriesSettings } from "../projects";
+import { annotate } from "../selection";
 import { EditError, finish } from "./edits";
 
 export type Agent = { user: User; token: AccessToken };
@@ -32,15 +34,18 @@ export function needImages(o: OpenBook) {
 
 export async function albumOf(agent: Agent, o: OpenBook, ids?: string[]): Promise<Asset[]> {
   if (!o.project.albumId) throw new HttpError(422, "Dem Buch ist kein Album zugeordnet.");
-  return albumAssets(agent.user, o.project.albumId, ids);
+  return annotate(agent.user, await albumAssets(agent.user, o.project.albumId, ids), blockedPeople(o.project), seriesSettings(o.project));
 }
 
-/** Löst Foto-Kennungen auf: zuerst im Buch, sonst im Album. Andere Fotos sind nicht erreichbar. */
+/** Löst Foto-Kennungen auf: zuerst im Buch, sonst im Album. Andere Fotos sind nicht erreichbar, gesperrte auch nicht. */
 export async function resolvePhotos(agent: Agent, o: OpenBook, keys: string[]): Promise<(key: string) => Asset> {
   const found = new Map(Object.values(o.book.assets).map((a) => [o.key(a.id), a]));
-  if (keys.some((k) => !found.has(k))) for (const a of await albumOf(agent, o)) found.set(o.key(a.id), a);
+  // Ältere Bücher kennen die Personen ihrer Fotos noch nicht, mit Sperrliste zählt daher das Album.
+  if (keys.length && (blockedPeople(o.project).length || keys.some((k) => !found.has(k)))) for (const a of await albumOf(agent, o)) found.set(o.key(a.id), a);
   const missing = [...new Set(keys.filter((k) => !found.has(k)))];
   if (missing.length) throw new EditError(`Diese Fotos gibt es im Album nicht: ${missing.slice(0, 10).join(", ")}. list_photos nennt die Kennungen.`);
+  const refused = [...new Set(keys.filter((k) => leftOut(found.get(k)!)))];
+  if (refused.length) throw new EditError(`Auf diesen Fotos ist eine gesperrte Person: ${refused.slice(0, 10).join(", ")}. Die Liste ändert nur der Mensch.`);
   return (k) => found.get(k)!;
 }
 

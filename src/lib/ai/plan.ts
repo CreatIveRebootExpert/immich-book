@@ -1,12 +1,15 @@
+import { shownSize, visibleFaces } from "../book/blocked";
+import { outOfSeries } from "../book/series";
 import { BACKGROUNDS } from "../book/presets";
 import { pageSide, safeRect, pagePrint } from "../book/geometry";
 import type { Asset, Book, Page, TextElement } from "../book/types";
 import { styleTexts } from "../design/apply";
 export { readable } from "../design/color";
 import { applyTemplate, autoLayout, rankTemplates } from "../layout/solver";
+import type { ChapterTexts } from "../layout/chapters";
 import { MAX_PHOTOS, templateById, TEMPLATES } from "../layout/templates";
 import { layoutText, type GetMetrics } from "../render/text";
-import type { Plan, Texts } from "./schema";
+import type { ChapterAnswer, Plan, Texts } from "./schema";
 
 export type Privacy = { names: boolean; images: boolean };
 export type Part = { photos: Asset[]; slots: number[] };
@@ -24,11 +27,16 @@ export function hideNames(text: string, people: string[]): string {
 /** Genau diese Angaben verlassen den Server. Dateinamen, Kamera und Immich-IDs gehören bewusst nicht dazu. */
 export function describePhoto(a: Asset, alias: string, privacy: Privacy, people: string[]) {
   const clean = (t: string) => (privacy.names ? t : hideNames(t, people));
-  const r = a.width / a.height;
+  const { width, height } = shownSize(a);
+  const r = width / height;
+  const faces = visibleFaces(a).length;
+  // Wer weggeschnitten oder gesperrt ist, wird auch nicht genannt.
+  const blocked = new Set(a.avoid?.faces.map((f) => f.name));
+  const names = a.people.filter((n) => !blocked.has(n));
   const out: Record<string, unknown> = { id: alias, zeit: a.takenAt.slice(0, 16).replace("T", " "), format: `${r > 1.05 ? "quer" : r < 0.95 ? "hoch" : "quadratisch"} ${r.toFixed(2)}` };
   if (a.place) out.ort = a.place;
-  if (a.faces?.length) out.gesichter = a.faces.length;
-  if (privacy.names && a.people.length) out.personen = a.people;
+  if (faces) out.gesichter = faces;
+  if (privacy.names && names.length) out.personen = names;
   if (a.favorite) out.favorit = true;
   if (a.rating) out.bewertung = a.rating;
   if (a.description) out.beschreibung = clean(a.description).slice(0, 300);
@@ -41,9 +49,38 @@ export function describeAll(photos: Asset[], privacy: Privacy, people: string[])
   const groups = new Map<string, number>();
   return photos.map((p, i) => {
     const d = describePhoto(p, `f${i + 1}`, privacy, people);
-    if (p.duplicateId) { if (!groups.has(p.duplicateId)) groups.set(p.duplicateId, groups.size + 1); d.serie = groups.get(p.duplicateId); }
+    const group = p.series?.id ?? p.duplicateId;
+    if (group) { if (!groups.has(group)) groups.set(group, groups.size + 1); d.serie = groups.get(group); }
+    if (outOfSeries(p)) d.aussortiert = true;
     return d;
   });
+}
+
+/** Zusammenfassung eines Kapitels, gebildet allein aus den Angaben von describePhoto */
+export function describeChapter(photos: Asset[], alias: string, privacy: Privacy, people: string[], fixedTitle = "") {
+  const all = photos.map((p, i) => describePhoto(p, `f${i + 1}`, privacy, people));
+  const frequent = (key: string, max: number) => {
+    const count = new Map<string, number>();
+    for (const d of all) for (const v of [d[key] ?? []].flat() as string[]) count.set(v, (count.get(v) ?? 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1]).slice(0, max).map(([v]) => v);
+  };
+  const day = (i: number) => (all.at(i)!.zeit as string).slice(0, 10);
+  const lists = Object.fromEntries(Object.entries({
+    orte: frequent("ort", 4), beschreibungen: frequent("beschreibung", 3).map((t) => t.slice(0, 160)), schlagworte: frequent("schlagworte", 8), personen: frequent("personen", 6),
+  }).filter(([, v]) => v.length));
+  const favorites = all.filter((d) => d.favorit).length;
+  return { id: alias, von: day(0), bis: day(-1), fotos: all.length, ...(favorites ? { favoriten: favorites } : {}), ...lists, ...(fixedTitle ? { titel_vorgegeben: privacy.names ? fixedTitle : hideNames(fixedTitle, people) } : {}) };
+}
+
+/** Ordnet die Antwort den Kapiteln zu. Unbekannte Kürzel und Texte mit dem Namensplatzhalter entfallen. */
+export function chapterTexts(answer: ChapterAnswer, chapters: { id: string }[]): ChapterTexts {
+  const out: ChapterTexts = {};
+  const clean = (t: string, max: number) => (/\[Person\]/i.test(t) ? "" : t.trim().slice(0, max));
+  for (const t of answer.chapters) {
+    const c = chapters[Number(/^k(\d+)$/.exec(t.id.trim())?.[1]) - 1];
+    if (c && !out[c.id]) out[c.id] = { title: clean(t.title, 60), body: clean(t.body, 400) };
+  }
+  return out;
 }
 
 /** Teilt große Alben an den größten Zeitlücken in Abschnitte und verteilt die Seiten im Verhältnis der Fotos. */

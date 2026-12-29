@@ -40,12 +40,13 @@ export function toPhoto(a: Raw): Photo {
   };
 }
 
-type RawFace = { boundingBoxX1: number; boundingBoxX2: number; boundingBoxY1: number; boundingBoxY2: number; imageWidth: number; imageHeight: number; person: { name: string | null } | null };
+type RawFace = { boundingBoxX1: number; boundingBoxX2: number; boundingBoxY1: number; boundingBoxY2: number; imageWidth: number; imageHeight: number; person: { id?: string; name: string | null } | null };
 /** Immich misst Gesichter in Pixeln der analysierten Ansicht; wir speichern Anteile von 0 bis 1. */
 export const toFace = (f: RawFace): Face => ({
   x: f.boundingBoxX1 / f.imageWidth, y: f.boundingBoxY1 / f.imageHeight,
   w: (f.boundingBoxX2 - f.boundingBoxX1) / f.imageWidth, h: (f.boundingBoxY2 - f.boundingBoxY1) / f.imageHeight,
   name: f.person?.name || null,
+  ...(f.person?.id ? { person: f.person.id } : {}),
 });
 
 export class ImmichClient {
@@ -146,6 +147,11 @@ export class ImmichClient {
       more = !!r.hasNextPage;
     }
     return [...names];
+  }
+
+  /** Vorschaubild einer Person, also ihr Gesicht */
+  async personThumbnail(id: string): Promise<Response> {
+    return this.raw(`/people/${encodeURIComponent(id)}/thumbnail`);
   }
 
   async faces(id: string): Promise<Face[]> {

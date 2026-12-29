@@ -7,7 +7,7 @@ const doc = () => useEditor.getState().doc;
 beforeEach(() => {
   const book = newBook(DEFAULT_PRINT, 4, makeId);
   book.pages[0].elements = [newText({ x: 20, y: 20, w: 60, h: 20 })];
-  init({ project: { id: "p", title: "t", albumId: null, aiAllowImages: false, aiAllowNames: false }, revision: 1, book, fonts: [], icc: [], aiReady: false });
+  init({ project: { id: "p", title: "t", albumId: null, aiAllowImages: false, aiAllowNames: false, blockedPeople: [], series: { off: false, picks: {} } }, revision: 1, book, fonts: [], icc: [], aiReady: false });
 });
 const el = () => doc().pages[0].elements[0];
 

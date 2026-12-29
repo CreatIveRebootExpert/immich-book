@@ -3,7 +3,7 @@ import { DEFAULT_PRINT, newBook } from "../book/presets";
 import { TEXT_DEFAULTS } from "../book/schema";
 import type { Asset, TextElement } from "../book/types";
 import { FALLBACK } from "../render/text";
-import { applyTexts, buildPages, describeAll, fillGaps, hideNames, readable, split } from "./plan";
+import { applyTexts, buildPages, chapterTexts, describeAll, describeChapter, fillGaps, hideNames, readable, split } from "./plan";
 
 const asset = (i: number, o: Partial<Asset> = {}): Asset => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, name: `IMG_${i}.jpg`, mime: "image/jpeg", width: i % 3 ? 4000 : 3000, height: i % 3 ? 3000 : 4000, takenAt: new Date(Date.UTC(2026, 4, 1 + Math.floor(i / 25) * 5, 8, i)).toISOString(), place: "Husum", description: null, favorite: false, rating: null, people: [], tags: [], duplicateId: null, camera: "Kamera X", faces: [], ...o });
 let n = 0;
@@ -16,6 +16,12 @@ describe("Datenschutz", () => {
     const out = JSON.stringify(describeAll([asset(1, { duplicateId: "geheime-gruppe", people: ["Ada"], description: "Ada winkt", tags: ["Ada"] })], { names: false, images: false }, ["Ada"]));
     expect(out).not.toMatch(/IMG_|Kamera|0000-4000|geheime|Ada/);
     expect(out).toContain("Husum");
+  });
+  it("fasst ein Kapitel ohne Dateinamen, Namen und IDs zusammen", () => {
+    const list = [0, 1, 2, 30].map((i) => asset(i, { people: ["Ada"], description: "Ada winkt", tags: ["Hafen"], favorite: i === 1 }));
+    const c = describeChapter(list, "k1", { names: false, images: false }, ["Ada"], "Mit Ada");
+    expect(c).toEqual({ id: "k1", von: "2026-05-01", bis: "2026-05-06", fotos: 4, favoriten: 1, orte: ["Husum"], beschreibungen: ["[Person] winkt"], schlagworte: ["Hafen"], titel_vorgegeben: "Mit [Person]" });
+    expect(describeChapter(list, "k1", { names: true, images: false }, [])).toMatchObject({ personen: ["Ada"] });
   });
 });
 it("teilt an Zeitlücken, verliert nichts und gibt jedem Abschnitt Seiten", () => {
@@ -47,5 +53,9 @@ it("ändert bei Texten nur den Wortlaut", () => {
   const r = applyTexts({ texts: [{ id: "t1", text: "Neu" }, { id: "t1", text: "Nochmal" }, { id: "t2", text: "lang ".repeat(100) }, { id: "t9", text: "x" }] }, b, () => FALLBACK);
   expect(r).toMatchObject({ changed: 1, tooLong: 1 });
   expect(r.pages.get(0)!.elements).toEqual([{ ...text, text: "Neu" }, { ...text, id: "b" }]);
+});
+it("ordnet Kapiteltexte zu und verwirft Unbekanntes und den Namensplatzhalter", () => {
+  const answer = { chapters: [{ id: "k2", title: "Watt", body: "Mit [Person] im Watt." }, { id: "k9", title: "x", body: "y" }, { id: "k2", title: "Nochmal", body: "z" }] };
+  expect(chapterTexts(answer, [{ id: "a" }, { id: "b" }])).toEqual({ b: { title: "Watt", body: "" } });
 });
 it("wählt lesbare Textfarben", () => expect([readable({ type: "color", color: "#ffffff" }), readable({ type: "color", color: "#1c2733" })]).toEqual(["#000000", "#ffffff"]));

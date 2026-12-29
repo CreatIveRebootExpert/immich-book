@@ -3,7 +3,7 @@ import type { Rect } from "../book/geometry";
 export type TextRole = "title" | "caption";
 /** Aufteilung als Baum: die Abstände setzt erst der Solver, sie sind dadurch immer exakt eingehalten. */
 export type Cell = "photo" | { text: TextRole } | { dir: "row" | "col"; cells: Cell[]; weights: number[] };
-export type Template = { id: string; name: string; photos: number; texts: TextRole[]; area: "safe" | "bleed"; tree: Cell; rows?: number[] };
+export type Template = { id: string; name: string; photos: number; texts: TextRole[]; area: "safe" | "bleed"; tree: Cell; rows?: number[]; /** nur in der abwechslungsreichen Anordnung */ mosaic?: boolean };
 
 const P: Cell = "photo";
 const row = (cells: Cell[], weights = cells.map(() => 1)): Cell => ({ dir: "row", cells, weights });
@@ -14,6 +14,9 @@ const C: Cell = { text: "caption" };
 const count = (c: Cell): number => (c === "photo" ? 1 : "text" in c ? 0 : c.cells.reduce((s, x) => s + count(x), 0));
 const texts = (c: Cell): TextRole[] => (c === "photo" ? [] : "text" in c ? [c.text] : c.cells.flatMap(texts));
 const t = (id: string, name: string, tree: Cell, area: Template["area"] = "safe"): Template => ({ id, name, tree, area, photos: count(tree), texts: texts(tree) });
+
+/** Randlos mit mehreren Fotos, für die abwechslungsreiche Anordnung */
+const m = (id: string, name: string, tree: Cell): Template => ({ ...t(`mosaic-${id}`, `Randlos: ${name}`, tree, "bleed"), mosaic: true });
 
 /** Blocksatz für Fotos: Jede Reihe behält die Seitenverhältnisse, es wird nichts beschnitten. */
 const n = (rows: number[], caption = false): Template => {
@@ -51,6 +54,13 @@ export const TEMPLATES: Template[] = [
   t("nine", "Neun im Raster", col([row([P, P, P]), row([P, P, P]), row([P, P, P])])),
   ...[[1], [2], [1, 1], [1, 2], [2, 1], [3], [2, 2], [1, 3], [3, 1], [2, 3], [3, 2], [1, 2, 2], [2, 2, 2], [3, 3], [2, 3, 2], [3, 2, 3], [3, 3, 3]].map((r) => n(r)),
   ...[[1], [2], [1, 2], [2, 2]].map((r) => n(r, true)),
+  // Randlose Mosaike: ein großes Bild, die übrigen daneben oder darunter
+  m("2", "groß und schmal", col([P, P], [3, 2])),
+  m("3-top", "eins oben, zwei unten", col([P, row([P, P])], [3, 2])),
+  m("3-side", "eins groß, zwei daneben", row([P, col([P, P])], [3, 2])),
+  m("4-top", "eins oben, drei unten", col([P, row([P, P, P])], [2, 1])),
+  m("4-side", "eins groß, drei daneben", row([P, col([P, P, P])], [2, 1])),
+  m("5", "zwei groß, drei klein", col([row([P, P], [3, 2]), row([P, P, P])], [3, 2])),
 ];
 export const MAX_PHOTOS = Math.max(...TEMPLATES.map((x) => x.photos));
 export const templateById = (id: string) => TEMPLATES.find((x) => x.id === id);

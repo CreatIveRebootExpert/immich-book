@@ -39,7 +39,8 @@ test("M6: ganzes Buch, gesperrte Seite bleibt, Abstände stimmen, keine doppelte
   expect(book.pages[3]).toEqual(before.pages[3]);
   const all = book.pages.flatMap((p) => photosOf(p.elements));
   expect(new Set(all).size).toBe(all.length);
-  expect(all.length).toBe(48);
+  // 48 Fotos abzüglich der drei schwächeren aus den Serien
+  expect(all.length).toBe(45);
   expect(preflight(book, () => null).filter((i) => ["gap", "text-safe", "bleed", "missing", "face-trim"].includes(i.code))).toEqual([]);
   await page.getByRole("button", { name: "Rückgängig" }).click();
   await saved(page);
@@ -62,6 +63,7 @@ test("M6: ohne Freigabe gehen weder Bilder noch Namen, Dateinamen oder IDs hinau
   expect(text).not.toMatch(/\bAda\b|\bBen\b/);
   expect(text).toContain("Husum");
   await page.getByRole("button", { name: "Verwerfen" }).click();
+  await page.getByRole("radio", { name: "Ganzes Buch" }).check();
   await page.getByRole("checkbox", { name: /Personennamen/ }).click();
   await expect(page.getByRole("checkbox", { name: /Personennamen/ })).toBeChecked();
   await page.getByRole("checkbox", { name: /Fotos mitsenden/ }).click();
@@ -70,7 +72,7 @@ test("M6: ohne Freigabe gehen weder Bilder noch Namen, Dateinamen oder IDs hinau
   await page.getByRole("button", { name: "Vorschlag von Claude holen" }).click();
   await expect(page.getByTestId("proposal")).toBeVisible();
   const { requests } = await sent(page);
-  expect(requests.flatMap((r) => r.messages[0].content.filter((c) => c.type === "image"))).toHaveLength(48);
+  expect(requests.flatMap((r) => r.messages[0].content.filter((c) => c.type === "image"))).toHaveLength(45);
   expect(JSON.stringify(requests.map((r) => r.messages[0].content.filter((c) => c.type === "text")))).toMatch(/\bAda\b/);
 });
 
@@ -122,6 +124,7 @@ test("M6: Ablehnung, Abbruch der Antwort, Rate-Limit und ungültige Antwort lass
   const before = (await load(page, id));
   await open(page, id);
   await page.getByRole("button", { name: "Anordnen" }).click();
+  await page.getByRole("radio", { name: "Ganzes Buch" }).check();
   const go = page.getByRole("button", { name: "Vorschlag von Claude holen" });
   for (const [mode, text] of [["refusal", "abgelehnt"], ["max", "zu lang"], ["schema", "keine verwertbare Antwort"], ["invalid", "keine verwertbare Antwort"], ["rate", "Anfragelimit"]]) {
     await setMode(page, mode);
@@ -139,6 +142,60 @@ test("M6: Ablehnung, Abbruch der Antwort, Rate-Limit und ungültige Antwort lass
   await setMode(page, "ok");
   await go.click();
   await expect(page.getByTestId("proposal")).toBeVisible();
+});
+
+test("Sparsam: Claude bekommt je Kapitel nur eine Zusammenfassung und ändert nur die Texte", async ({ page }) => {
+  const bad = watch(page);
+  const id = await createBook(page, { title: "Sommer mit Ada", pages: 30 });
+  await open(page, id);
+  await page.getByRole("button", { name: "Anordnen" }).click();
+  await expect(page.getByRole("radio", { name: /Sparsam/ })).toBeChecked();
+  // Die Bildfreigabe gilt hier nicht: Sparsam sendet nie Fotos.
+  await expect(page.getByRole("checkbox", { name: /Fotos mitsenden/ })).toHaveCount(0);
+  await page.request.patch(`/api/projects/${id}`, { data: { aiAllowImages: true } });
+  await expect(page.getByTestId("ai-estimate")).toContainText("in 5 Kapiteln, nur Metadaten");
+  await page.getByRole("button", { name: "Vorschlag von Claude holen" }).click();
+  await expect(page.getByText("5 von 5 Kapiteltexten geschrieben.")).toBeVisible();
+  await accept(page);
+  await expect.poll(async () => JSON.stringify((await load(page, id)).book.pages)).toContain("Ein langer Tag am Wasser.");
+  const { requests } = await sent(page);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].output_config.effort).toBe("low");
+  expect(requests[0].messages[0].content.map((c) => c.type)).toEqual(["text"]);
+  const text = JSON.stringify(requests[0]);
+  expect(text).not.toMatch(/IMG_|0000-4000-8000|\bAda\b|\bBruno\b/);
+  expect(text.length).toBeLessThan(6000);
+  expect(bad).toEqual([]);
+});
+
+test("Sparsam im Assistenten: Buch anlegen, Kosten sehen, Texte übernehmen", async ({ page }) => {
+  await page.goto("/projects/new");
+  await page.getByRole("button", { name: /50 Medien/ }).click();
+  await expect(page.getByRole("radio", { name: /Alle 48 Fotos/ })).toBeChecked();
+  const next = page.getByRole("button", { name: "Weiter" });
+  await next.click();
+  await next.click();
+  await next.click();
+  await page.getByLabel(/Anlass/).fill("Erste Reise mit Ada");
+  await next.click();
+  await next.click();
+  await next.click();
+  await next.click();
+  await page.getByLabel("Titel von Kapitel 1").fill("Ankunft");
+  await next.click();
+  await page.getByRole("radio", { name: /Claude, sparsam/ }).check();
+  await page.getByRole("button", { name: "Buch anlegen", exact: true }).click();
+  await expect(page.getByTestId("ai-estimate")).toContainText("Geschätzt etwa");
+  expect((await sent(page)).requests).toHaveLength(0);
+  await page.getByRole("button", { name: "Texte von Claude holen" }).click();
+  await expect(page.getByTestId("chapter-texts")).toContainText("Ankunft");
+  await page.getByRole("button", { name: "Texte übernehmen und Buch öffnen" }).click();
+  await expect(page).toHaveURL(/\/projects\/[a-z0-9]{12,}$/);
+  const { book } = await load(page, page.url().split("/").at(-1)!);
+  expect(JSON.stringify(book.pages)).toContain("Ein langer Tag am Wasser.");
+  expect(JSON.stringify(book.pages)).toContain("Ankunft");
+  const [request] = (await sent(page)).requests;
+  expect(JSON.stringify(request)).not.toMatch(/\bAda\b/);
 });
 
 test("M6: großes Album läuft in Abschnitten", async ({ page }) => {

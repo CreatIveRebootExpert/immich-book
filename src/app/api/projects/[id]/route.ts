@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HttpError, notFound, route } from "@/lib/api";
 import { bookSchema } from "@/lib/book/schema";
+import { seriesSettingsSchema } from "@/lib/book/series";
 import { db } from "@/lib/db";
 import { discard } from "@/lib/files";
 import { ownProject, readBook, saveBook } from "@/lib/projects";
@@ -24,10 +25,12 @@ export const PUT = route<P>(async (req, user, { id }) => {
 
 const settings = z.object({
   title: z.string().trim().min(1, "Bitte einen Titel eingeben.").max(120), albumId: z.uuid(), aiAllowImages: z.boolean(), aiAllowNames: z.boolean(),
+  blockedPeople: z.array(z.uuid()).max(200),
+  series: seriesSettingsSchema,
 }).partial();
 export const PATCH = route<P>(async (req, user, { id }) => {
-  const data = settings.parse(await req.json());
-  const { count } = await db.project.updateMany({ where: { id, ownerId: user.id }, data });
+  const { blockedPeople, series, ...data } = settings.parse(await req.json());
+  const { count } = await db.project.updateMany({ where: { id, ownerId: user.id }, data: { ...data, ...(blockedPeople ? { blockedPeople: JSON.stringify(blockedPeople) } : {}), ...(series ? { series: JSON.stringify(series) } : {}) } });
   if (!count) throw notFound();
   return Response.json({ ok: true });
 });

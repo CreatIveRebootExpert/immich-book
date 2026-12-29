@@ -1,5 +1,5 @@
 /** Verschlankte Immich-Daten, wie sie Browser, Layout und KI sehen. */
-export type Face = { x: number; y: number; w: number; h: number; name: string | null };
+export type Face = { x: number; y: number; w: number; h: number; name: string | null; person?: string };
 export type Photo = {
   id: string;
   name: string;

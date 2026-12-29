@@ -7,10 +7,11 @@ let requests: Body[] = [];
 let aborted = 0;
 const PORT = Number(process.env.MOCK_CLAUDE_PORT || 3197);
 
-type Data = { fotos?: { id: string }[]; vorlagen?: { id: string; fotos: number; texte?: string[] }[]; seiten?: { textfelder: { id: string }[] }[] };
+type Data = { kapitel?: { id: string; titel_vorgegeben?: string }[]; fotos?: { id: string }[]; vorlagen?: { id: string; fotos: number; texte?: string[] }[]; seiten?: { textfelder: { id: string }[] }[] };
 function answer(body: Body): unknown {
   const prompt = body.messages[0].content.at(-1)!.text!;
   const data = JSON.parse(/<daten>\n([^\n]*)\n<\/daten>/.exec(prompt)![1]) as Data;
+  if (data.kapitel) return { chapters: [...data.kapitel.map((k, i) => ({ id: k.id, title: k.titel_vorgegeben ?? `Kapitel ${i + 1}`, body: "Ein langer Tag am Wasser." })), { id: "k99", title: "gibt es nicht", body: "nirgends" }] };
   if (data.seiten) return { texts: [...data.seiten.flatMap((s) => s.textfelder.map((f) => ({ id: f.id, text: mode === "bad" ? "Viel zu lang. ".repeat(300) : "Ein Tag am Meer" }))), { id: "t999", text: "gibt es nicht" }] };
   const photos = data.fotos!.map((f) => f.id);
   const count = Number(/genau (\d+) Seiten/.exec(prompt)?.[1] ?? 1);

@@ -3,6 +3,7 @@ import { produce, type Draft } from "immer";
 import { nanoid } from "nanoid";
 import { create } from "zustand";
 import { STYLES } from "@/lib/design/styles";
+import type { SeriesSettings } from "@/lib/book/series";
 import type { Asset, Book, BookStyle, Element, Page, PrintSettings } from "@/lib/book/types";
 import type { CustomFont } from "@/lib/fonts/catalog";
 import { api, ApiError } from "@/lib/fetcher";
@@ -10,7 +11,7 @@ import type { Features, Photo } from "@/lib/immich/types";
 
 export type Doc = { print: PrintSettings; pages: Page[]; style: BookStyle };
 export type SaveState = "saved" | "dirty" | "saving" | "error" | "conflict";
-export type Project = { id: string; title: string; albumId: string | null; aiAllowImages: boolean; aiAllowNames: boolean };
+export type Project = { id: string; title: string; albumId: string | null; aiAllowImages: boolean; aiAllowNames: boolean; blockedPeople: string[]; series: SeriesSettings };
 export type Icc = { id: string; name: string };
 export type InitProps = { project: Project; revision: number; book: Book; fonts: CustomFont[]; icc: Icc[]; aiReady: boolean };
 

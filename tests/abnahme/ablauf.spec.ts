@@ -33,9 +33,17 @@ test("M7: Anmeldung, Album, Auto-Layout, Claude, Nacharbeit, CMYK-Export, Neusta
 
   await page.goto("/projects/new");
   await page.getByRole("button", { name: /50 Medien/ }).click();
-  await page.getByLabel("Titel").fill("Abnahme");
+  await expect(page.getByRole("radio", { name: /Alle 48 Fotos/ })).toBeChecked();
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByLabel("Titel", { exact: true }).fill("Abnahme");
+  await page.getByRole("button", { name: "Weiter" }).click();
   await page.getByLabel("Farbraum des PDF").selectOption("cmyk");
-  await page.getByRole("button", { name: "Buch anlegen" }).click();
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByLabel("Seiten", { exact: true }).fill("24");
+  await page.getByLabel("Seiten", { exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Leeres Buch anlegen" }).click();
   await expect(page).toHaveURL(/\/projects\/[a-z0-9]{12,}$/);
   const id = page.url().split("/").at(-1)!;
 
@@ -44,6 +52,7 @@ test("M7: Anmeldung, Album, Auto-Layout, Claude, Nacharbeit, CMYK-Export, Neusta
   await page.getByRole("button", { name: "Übernehmen", exact: true }).click();
   await saved(page);
   await page.getByRole("button", { name: "Anordnen" }).click();
+  await page.getByRole("radio", { name: "Ganzes Buch" }).check();
   await expect(page.getByTestId("ai-estimate")).toBeVisible();
   await page.getByRole("button", { name: "Vorschlag von Claude holen" }).click();
   await page.getByRole("button", { name: "Übernehmen", exact: true }).click();

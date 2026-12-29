@@ -13,6 +13,7 @@ const ALBUMS = [
   { id: uuid(9, 2), name: "Testalbum groß", count: 200, videos: 0 },
 ];
 const PEOPLE = ["Ada", "Bruno", "Cleo"];
+const personId = (i: number) => uuid(6, i);
 /** HDR-Foto (PQ, BT.2020) wie aus einer Kamera, dazu die flaue Fassung, die Immich daraus macht */
 const HDR = { heic: readFileSync(path.join(import.meta.dirname, "fixtures/hdr-pq.heic")), view: path.join(import.meta.dirname, "fixtures/hdr-pq-immich.png") };
 const PLACES = [["Husum", "Deutschland"], ["Skagen", "Dänemark"], [null, null]];
@@ -99,8 +100,13 @@ createServer(async (req, res) => {
     if (!p) return json({ message: "Not found" }, 404);
     return json(ML ? Array.from({ length: p.faces }, (_, k) => {
       const { cx, cy, r } = faceBox(p, k);
-      return { boundingBoxX1: cx - r, boundingBoxX2: cx + r, boundingBoxY1: cy - r, boundingBoxY2: cy + r, imageWidth: p.w, imageHeight: p.h, person: { name: PEOPLE[(p.i + k) % 3] } };
+      return { boundingBoxX1: cx - r, boundingBoxX2: cx + r, boundingBoxY1: cy - r, boundingBoxY2: cy + r, imageWidth: p.w, imageHeight: p.h, person: { id: personId((p.i + k) % 3), name: PEOPLE[(p.i + k) % 3] } };
     }) : []);
+  }
+  if (/^\/people\/[\w-]+\/thumbnail$/.test(path)) {
+    const data = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#e7b996" } }).jpeg().toBuffer();
+    res.writeHead(200, { "content-type": "image/jpeg" });
+    return res.end(data);
   }
   const m = /^\/assets\/([\w-]+)(?:\/(ocr|thumbnail|original))?$/.exec(path);
   const p = m && photos.get(m[1]);

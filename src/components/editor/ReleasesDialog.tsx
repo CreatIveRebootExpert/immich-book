@@ -6,7 +6,7 @@ import { Dialog } from "./ui";
 
 type Releases = Partial<Pick<Project, "aiAllowImages" | "aiAllowNames">>;
 /** Freigaben gelten je Buch und gleichermaßen für die Anordnung mit Claude und für Agenten. */
-export function ReleaseBoxes() {
+export function ReleaseBoxes({ images = true }: { images?: boolean }) {
   const project = useEditor((s) => s.project);
   const [error, setError] = useState("");
   async function allow(o: Releases) {
@@ -16,7 +16,7 @@ export function ReleaseBoxes() {
   return (
     <>
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-accent" checked={project.aiAllowNames} onChange={(e) => void allow({ aiAllowNames: e.target.checked })} /><span>Personennamen mitsenden. Sonst werden die in Immich bekannten Namen auch aus Texten entfernt.</span></label>
-      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-accent" checked={project.aiAllowImages} onChange={(e) => void allow({ aiAllowImages: e.target.checked })} /><span>Fotos mitsenden, verkleinert und ohne EXIF.</span></label>
+      {images && <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-accent" checked={project.aiAllowImages} onChange={(e) => void allow({ aiAllowImages: e.target.checked })} /><span>Fotos mitsenden, verkleinert und ohne EXIF.</span></label>}
       {error && <p role="alert" className="text-danger">{error}</p>}
     </>
   );

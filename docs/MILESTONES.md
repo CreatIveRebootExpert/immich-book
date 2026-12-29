@@ -16,6 +16,7 @@ Die automatischen Tests laufen gegen Nachbauten (`tests/mock-immich.ts`, `tests/
 | M7 Gesamtabnahme | im Container mit Nachbauten belegt, Abschluss nach M1, M6 und M8 |
 | M8 MCP und Claude-Key als Option | umgesetzt und mit Testclient belegt, echter Agent offen |
 | M9 Gestaltung | fertig, mit Nachbauten und im echten Buch belegt |
+| M10 Assistent, Kapitel, sparsame Claude-Variante | mit Nachbauten belegt, echtes Album und echter Claude-Lauf offen |
 
 ## M0
 - [x] `npm run dev` und `docker compose up` liefern eine funktionierende Anmeldung (`ablauf.spec.ts`, Chrome)
@@ -143,3 +144,41 @@ Belege: `hdr.test.ts`, `3-druck.spec.ts`, `ablauf.spec.ts`; am Testalbum per Sic
 - [x] MCP kennt Umschlag und Vorlagen
 
 Belege: `cover.test.ts`, `8-umschlag.spec.ts`. Nicht geprüft: die Annahme durch die Druckerei und ein echter Druck.
+
+## M10: Assistent, Kapitel, sparsame Claude-Variante (Ergänzung vom 29.12.2026)
+
+**Ziel:** Ein neues Buch kommt fertig gestaltet aus einem Assistenten. Der Code ordnet an, Claude liefert dabei nur Wörter und braucht deshalb wenige Tokens. Der Agent per MCP behält alle Werkzeuge.
+
+**Kriterien**
+- [x] Kapitel aus Pausen und Ortswechseln, mit Kapitelseite aus Datum und Ort; im Editor, über `auto_layout` und im Assistenten, jeweils abschaltbar
+- [x] Der Assistent fragt Album, Fotoauswahl, Titel, Druck, Umfang, Buchstil, Schriften, Titelseite und Kapitel ab; die Vorschau nutzt denselben Renderer wie Editor und Druck
+- [x] Sparsam sendet je Kapitel nur eine Zusammenfassung, nie Bilder, Dateinamen, IDs oder verborgene Namen; Kosten sind vor dem Lauf sichtbar
+- [ ] Die Schwellen (6 Stunden, 1 Stunde, 5 Fotos, 4 Seiten) passen am echten Album
+- [ ] Qualität und Kosten der Texte mit echtem Claude
+
+Belege: `chapters.test.ts`, `plan.test.ts`, `5-claude.spec.ts`, `9-assistent.spec.ts`, `ablauf.spec.ts`.
+
+### Nachtrag: gesperrte Personen
+
+- [x] Je Buch wählbar, im Assistenten und im Editor; Fotos ab 3 Gesichtern bleiben, sonst Zuschnitt oder weglassen
+- [x] Automatik, Claude und MCP meiden sie; von Hand bleibt Einfügen möglich, mit Markierung und Warnung in der Druckprüfung
+- [ ] Zuschnitt am echten Album per Sichtprüfung
+
+Belege: `blocked.test.ts`, `9-assistent.spec.ts`.
+
+### Nachtrag: Seitenrhythmus
+
+- [x] Drei Stufen im Assistenten, im Anordnen-Dialog und in `auto_layout`
+- [x] Vollbilder, randlose Mosaike, Sofortbild-Collagen ohne verdeckte Gesichter, Panoramen über die Doppelseite, Ornamente
+- [x] Bei Platzmangel entfallen große Seiten, nicht Fotos; die App schlägt mehr Seiten vor
+- [ ] Gefällt am echten Album (Sichtprüfung)
+
+Belege: `rhythm.test.ts`; Sichtprüfung im Browser mit dem großen Testalbum.
+
+### Nachtrag: Serien
+
+- [x] Ähnliche Fotos kurz nacheinander bilden eine Serie; Automatik und Claude nehmen nur das beste
+- [x] Serienübersicht im Assistenten und im Editor, Wahl je Buch; MCP zeigt Serien und Aussortierte
+- [ ] Serien und Schwellen am echten Buch per Sichtprüfung
+
+Belege: `series.test.ts`, `9-assistent.spec.ts`, `5-claude.spec.ts`.

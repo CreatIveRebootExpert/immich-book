@@ -1,3 +1,4 @@
+import { visibleFaces } from "../book/blocked";
 import { bleedRect, bounds, contains, coverPages, distance, effectiveDpi, faceOnPage, gutterRect, overlaps, pagePrint, pageSide, pitch, safeRect } from "../book/geometry";
 import type { Book, PhotoElement } from "../book/types";
 import { spineText } from "../book/cover";
@@ -68,7 +69,8 @@ export function preflight(book: Book, metrics: GetMetrics): Issue[] {
       photos.push(el);
       const dpi = Math.round(effectiveDpi(asset, el));
       if (dpi < print.minDpi) add(dpi < print.minDpi * 0.6 ? "error" : "warn", "dpi", `„${asset.name}“ wird nur mit ${dpi} dpi gedruckt (Warnschwelle ${print.minDpi}).`, el.id);
-      for (const f of asset.faces ?? []) {
+      if (asset.avoid?.faces.some((f) => faceOnPage(f, asset, el))) add("warn", "blocked", `Auf „${asset.name}“ ist eine gesperrte Person zu sehen.`, el.id);
+      for (const f of visibleFaces(asset)) {
         const on = faceOnPage(f, asset, el);
         if (!on) continue;
         if (print.gutter > 0 && overlaps(on, gutterRect(print, side))) { add("warn", "face-gutter", `Ein Gesicht${f.name ? ` (${f.name})` : ""} liegt im Falz.`, el.id); break; }

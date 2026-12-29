@@ -19,8 +19,17 @@ export const TEXTS_SYSTEM = `${COMMON}
 
 Du schreibst nur die Texte vorhandener Textfelder neu oder füllst leere. Halte die angegebene Höchstzahl an Zeichen ein. Felder, deren Text schon gut ist, lässt du weg.`;
 
+export const CHAPTERS_SYSTEM = `${COMMON}
+
+Das Buch ist fertig angeordnet. Du schreibst nur für jedes Kapitel eine Überschrift (höchstens 30 Zeichen) und einen Text aus zwei bis drei Sätzen (höchstens 280 Zeichen). Das Datum steht schon darüber. Ist „titel_vorgegeben“ gesetzt, übernimm ihn und schreibe den Text dazu. Geben die Daten wenig her, schreibe lieber kurz.`;
+
 const data = (o: unknown) => `<daten>\n${JSON.stringify(o)}\n</daten>`;
 const wishText = (wish: string) => (wish ? `\n\nWunsch zur Gestaltung: ${wish}` : "");
+
+export function chaptersPrompt(o: { title: string; chapters: object[]; people: string[]; privacy: Privacy; wish: string }): string {
+  const clean = (t: string) => (o.privacy.names ? t : hideNames(t, o.people));
+  return `${data({ buch: { titel: clean(o.title) }, kapitel: o.chapters })}\n\nSchreibe zu jedem Kapitel Überschrift und Text.${o.wish ? `\n\nAnlass und Wunsch: ${clean(o.wish)}` : ""}`;
+}
 
 export function layoutPrompt(o: { book: Book; part: Part; title: string; people: string[]; privacy: Privacy; wish: string; single: boolean; number: number; of: number; before: string[] }): string {
   const clean = (t: string) => (o.privacy.names ? t : hideNames(t, o.people));
@@ -31,7 +40,9 @@ export function layoutPrompt(o: { book: Book; part: Part; title: string; people:
   return `${data({
     buch: { titel: clean(o.title), seite: pageShape(o.book) },
     ...(o.before.length ? { bisherige_seiten: o.before } : {}),
-    vorlagen: templateList(), hintergruende: backgroundList(), fotos: describeAll(o.part.photos, o.privacy, o.people),
+    vorlagen: templateList(), hintergruende: backgroundList(),
+    // Über erkannte Serien hat schon die App entschieden; was davon hier noch steht, darf mehrfach vorkommen.
+    fotos: describeAll(o.part.photos, o.privacy, o.people).map((d, i) => (o.part.photos[i].series ? { ...d, serie: undefined } : d)),
   })}\n\n${task}${wishText(clean(o.wish))}`;
 }
 

@@ -51,6 +51,14 @@ export function PageLayer({ page, facing, side, print, assets, size, scope }: { 
   );
 }
 
+export const MiniPage = memo(function MiniPage({ page, facing, side, print, assets, scope }: { page: Page; facing?: Page | null; side: Side; print: PrintSettings; assets: Record<string, Asset>; scope: string }) {
+  return (
+    <svg viewBox={`0 0 ${print.width} ${print.height}`} className="block h-full max-w-full bg-white" style={{ aspectRatio: `${print.width}/${print.height}` }} aria-hidden>
+      <g pointerEvents="none"><PageLayer page={page} facing={facing} side={side} print={print} assets={assets} size="thumb" scope={scope} /></g>
+    </svg>
+  );
+});
+
 /** Buchrücken des Umschlags; `print` sind die Vorgaben der Umschlagseiten. */
 export function SpineLayer({ back, front, style, print, assets, size, scope }: { back: Page; front: Page; style: BookStyle; print: PrintSettings; assets: Record<string, Asset>; size: Size; scope: string }) {
   useFontVersion();

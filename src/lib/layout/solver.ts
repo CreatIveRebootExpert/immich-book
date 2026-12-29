@@ -1,3 +1,5 @@
+import { leftOut, shownSize, visibleFaces } from "../book/blocked";
+import { outOfSeries } from "../book/series";
 import { bleedRect, contains, cropRect, faceOnPage, gutterRect, overlaps, pageSide, safeRect, type Rect, type Side, pagePrint } from "../book/geometry";
 import { NO_EFFECTS, PHOTO_DEFAULTS, TEXT_DEFAULTS } from "../book/schema";
 import type { Asset, BookStyle, Crop, Element, Face, Page, PhotoElement, PrintSettings, TextElement } from "../book/types";
@@ -19,13 +21,16 @@ function faceUnion(faces: Face[]): Rect | null {
 
 /** Ausschnitt um die Gesichter; `target` ist der Punkt im Rahmen, an dem sie liegen sollen. */
 export function smartCrop(asset: Asset, frame: { w: number; h: number }, target = { x: 0.5, y: 0.5 }): Crop {
-  const visible = cropRect(asset, frame, { cx: 0.5, cy: 0.5, zoom: 1 });
-  const u = faceUnion(asset.faces ?? []);
-  const place = (center: number, len: number, t: number) => clamp(center - (t - 0.5) * len, len / 2, 1 - len / 2);
+  const whole = cropRect(asset, frame, { cx: 0.5, cy: 0.5, zoom: 1 });
+  // Neben einer gesperrten Person bleibt nur ein Teil des Bildes, der Ausschnitt liegt ganz darin.
+  const keep = asset.avoid?.keep ?? { x: 0, y: 0, w: 1, h: 1 };
+  const zoom = Math.max(1, whole.w / keep.w, whole.h / keep.h);
+  const u = faceUnion(visibleFaces(asset));
+  const place = (center: number, len: number, t: number, from: number, span: number) => clamp(center - (t - 0.5) * len, from + len / 2, from + span - len / 2);
   return {
-    cx: place(u ? u.x + u.w / 2 : 0.5, visible.w, u ? target.x : 0.5),
-    cy: place(u ? u.y + u.h / 2 : 0.46, visible.h, u ? target.y : 0.5),
-    zoom: 1,
+    cx: place(u ? u.x + u.w / 2 : keep.x + keep.w / 2, whole.w / zoom, u ? target.x : 0.5, keep.x, keep.w),
+    cy: place(u ? u.y + u.h / 2 : keep.y + keep.h * 0.46, whole.h / zoom, u ? target.y : 0.5, keep.y, keep.h),
+    zoom,
   };
 }
 
@@ -46,7 +51,7 @@ function slotCost(asset: Asset, rect: Rect, print: PrintSettings, side: Side): {
   let cost = 1 - c.w * c.h;
   const probe = { ...rect, crop, rotation: 0 } as PhotoElement;
   const trim = { x: 0, y: 0, w: print.width, h: print.height };
-  for (const f of asset.faces ?? []) {
+  for (const f of visibleFaces(asset)) {
     const inside = Math.max(0, Math.min(f.x + f.w, c.x + c.w) - Math.max(f.x, c.x)) * Math.max(0, Math.min(f.y + f.h, c.y + c.h) - Math.max(f.y, c.y));
     cost += Math.min(0.5, (1 - inside / (f.w * f.h)) * 0.5);
     const on = faceOnPage(f, asset, probe);
@@ -94,7 +99,7 @@ const round = (v: number) => Math.round(v * 100) / 100;
 export function applyTemplate(i: LayoutInput): { elements: Element[]; cost: number } {
   if (i.photos.length !== i.template.photos) throw new Error(`Vorlage ${i.template.id} braucht ${i.template.photos} Fotos, erhalten: ${i.photos.length}`);
   const area = i.template.area === "bleed" ? bleedRect(i.print) : safeRect(i.print, i.side);
-  const s = slots(i.template, area, i.print.minGap, i.photos.map((p) => p.width / p.height));
+  const s = slots(i.template, area, i.print.minGap, i.photos.map((p) => shownSize(p).width / shownSize(p).height));
   // Im Blocksatz passt jeder Rahmen genau zu seinem Foto, daher bleibt die Reihenfolge fest.
   const { cost: fit, placed } = assign(i.photos, s.photos, i.print, i.side, !!i.template.rows);
   // Leere Fläche kostet, sonst gewänne immer das kleinste unbeschnittene Bild.
@@ -132,7 +137,7 @@ export type PageContent = { title?: string; caption?: string };
 /** Passende Vorlagen, beste zuerst */
 export function rankTemplates(photos: Asset[], print: PrintSettings, side: Side, content: PageContent = {}, avoid?: string): Template[] {
   const wanted = [content.title && "title", content.caption && "caption"].filter(Boolean).sort().join();
-  const fits = TEMPLATES.filter((x) => x.photos === photos.length);
+  const fits = TEMPLATES.filter((x) => x.photos === photos.length && !x.mosaic);
   const exact = fits.filter((x) => [...x.texts].sort().join() === wanted);
   return (exact.length ? exact : fits.filter((x) => !x.texts.length))
     .map((template) => ({
@@ -143,12 +148,16 @@ export function rankTemplates(photos: Asset[], print: PrintSettings, side: Side,
     .map((x) => x.template);
 }
 
-/** Lässt Serienbilder aus derselben Duplikatgruppe bis auf das beste weg. */
+/** Was die Automatik verwenden darf: ohne gesperrte Personen und ohne aussortierte Serienbilder */
+export const usable = (photos: Asset[]) => photos.filter((p) => !leftOut(p) && !outOfSeries(p));
+
+/** Lässt Serienbilder aus derselben Duplikatgruppe bis auf das beste weg, sofern keine Serie entschieden hat. */
 export function withoutDuplicates(photos: Asset[]): Asset[] {
   const score = (a: Asset) => (a.favorite ? 1e12 : 0) + (a.rating ?? 0) * 1e10 + a.width * a.height;
   const best = new Map<string, Asset>();
-  for (const p of photos) if (p.duplicateId && (!best.has(p.duplicateId) || score(p) > score(best.get(p.duplicateId)!))) best.set(p.duplicateId, p);
-  return photos.filter((p) => !p.duplicateId || best.get(p.duplicateId) === p);
+  const open = (p: Asset) => (p.series ? null : p.duplicateId);
+  for (const p of photos) { const d = open(p); if (d && (!best.has(d) || score(p) > score(best.get(d)!))) best.set(d, p); }
+  return photos.filter((p) => !open(p) || best.get(open(p)!) === p);
 }
 
 /** Teilt zeitlich sortierte Fotos auf Seiten auf und schneidet bevorzugt an großen Zeitlücken. */
@@ -178,42 +187,64 @@ export function chunkByTime(photos: Asset[], pages: number, maxPerPage = 6): Ass
   return out;
 }
 
+export type AutoInput = { pages: Page[]; photos: Asset[]; print: PrintSettings; style: BookStyle; title: string; makeId: () => string };
+
+/** Zeitlich sortiert, ohne Serienbilder und Fotos gesperrter Seiten; dazu die Seiten, die belegt werden dürfen. */
+export function candidates(o: Pick<AutoInput, "pages" | "photos" | "print">): { photos: Asset[]; slots: number[]; duplicates: number } {
+  // Vor den Duplikaten: So rückt aus einer Gruppe ein Bild ohne gesperrte Person nach.
+  const allowed = usable(o.photos);
+  const sorted = withoutDuplicates(allowed).sort((a, b) => a.takenAt.localeCompare(b.takenAt));
+  const onLocked = new Set(o.pages.filter((p) => p.locked).flatMap((p) => p.elements.map((e) => (e.type === "photo" ? e.assetId : null))));
+  // Die Rückseite gestaltet der Mensch.
+  const slots = o.pages.flatMap((p, i) => (p.locked || (o.print.cover && i === 1) ? [] : [i]));
+  return { photos: sorted.filter((p) => !onLocked.has(p.id)), slots, duplicates: allowed.length - sorted.length };
+}
+
+export const pickCover = (photos: Asset[]) => photos.find((p) => p.favorite) ?? photos.find((p) => p.faces?.length) ?? photos[0];
+
+/** Setzt die am besten passende Vorlage auf die Seite und liefert deren Kennung. */
+export function templatePage(o: AutoInput, pages: Page[], index: number, list: Asset[], content: PageContent = {}, avoid?: string): string {
+  const print = pagePrint(o.print, index), side = pageSide(index);
+  const [template] = rankTemplates(list, print, side, content, avoid);
+  const page = o.pages[index];
+  pages[index] = { ...page, elements: styleTexts(applyTemplate({ template, photos: list, print, side, makeId: o.makeId, ...content }).elements, o.style, page.background) };
+  return template.id;
+}
+
+/** Dünnt gleichmäßig auf `room` Fotos aus, Favoriten zuerst behalten. */
+export function thin(photos: Asset[], room: number): Asset[] {
+  if (photos.length <= room) return photos;
+  const favorites = photos.filter((p) => p.favorite).slice(0, room);
+  const rest = photos.filter((p) => !favorites.includes(p));
+  const need = room - favorites.length;
+  const keep = new Set([...favorites, ...Array.from({ length: need }, (_, i) => rest[Math.floor((i * rest.length) / need)])]);
+  return photos.filter((p) => keep.has(p));
+}
+
+/** Verteilt die Fotos zeitlich auf genau diese Seiten; liefert die Zahl der Fotos ohne Platz. */
+export function fillSlots(o: AutoInput, pages: Page[], slots: number[], photos: Asset[]): number {
+  const omitted = Math.max(0, photos.length - slots.length * MAX_PHOTOS);
+  if (omitted) photos = thin(photos, slots.length * MAX_PHOTOS);
+  let last: string | undefined;
+  const chunks = chunkByTime(photos, slots.length);
+  slots.forEach((index, i) => {
+    if (chunks[i]) last = templatePage(o, pages, index, chunks[i], {}, last);
+    else pages[index] = { ...o.pages[index], elements: [] };
+  });
+  return omitted;
+}
+
 export type AutoResult = { pages: Page[]; omitted: number };
 /** Regelbasierte Anordnung ohne KI: Titelseite, danach chronologisch. Gesperrte Seiten bleiben unberührt. */
-export function autoLayout(o: { pages: Page[]; photos: Asset[]; print: PrintSettings; style: BookStyle; title: string; makeId: () => string }): AutoResult {
-  const sorted = withoutDuplicates([...o.photos]).sort((a, b) => a.takenAt.localeCompare(b.takenAt));
-  const onLocked = new Set(o.pages.filter((p) => p.locked).flatMap((p) => p.elements.map((e) => (e.type === "photo" ? e.assetId : null))));
-  let photos = sorted.filter((p) => !onLocked.has(p.id));
-  const open = o.pages.map((p, index) => ({ p, index })).filter((x) => !x.p.locked && !(o.print.cover && x.index === 1)); // Die Rückseite gestaltet der Mensch
-  const result = [...o.pages];
-  const put = (index: number, list: Asset[], content: PageContent, avoid?: string) => {
-    const [template] = rankTemplates(list, pagePrint(o.print, index), pageSide(index), content, avoid);
-    const page = o.pages[index];
-    result[index] = { ...page, elements: styleTexts(applyTemplate({ template, photos: list, print: pagePrint(o.print, index), side: pageSide(index), makeId: o.makeId, ...content }).elements, o.style, page.background) };
-    return template.id;
-  };
-  if (open.length > 1 && open[0].index === 0 && photos.length) {
-    const cover = photos.find((p) => p.favorite) ?? photos.find((p) => p.faces?.length) ?? photos[0];
-    put(0, [cover], { title: o.title });
+export function autoLayout(o: AutoInput): AutoResult {
+  const { slots, duplicates, ...rest } = candidates(o);
+  let { photos } = rest;
+  const pages = [...o.pages];
+  if (slots.length > 1 && slots[0] === 0 && photos.length) {
+    const cover = pickCover(photos);
+    templatePage(o, pages, 0, [cover], { title: o.title });
     photos = photos.filter((p) => p !== cover);
-    open.shift();
+    slots.shift();
   }
-  const room = open.length * MAX_PHOTOS;
-  let omitted = Math.max(0, photos.length - room);
-  if (omitted) {
-    // Gleichmäßig ausdünnen, Favoriten zuerst behalten
-    const favorites = photos.filter((p) => p.favorite).slice(0, room);
-    const rest = photos.filter((p) => !favorites.includes(p));
-    const need = room - favorites.length;
-    const keep = new Set([...favorites, ...Array.from({ length: need }, (_, i) => rest[Math.floor((i * rest.length) / need)])]);
-    photos = photos.filter((p) => keep.has(p));
-  }
-  omitted += o.photos.length - sorted.length;
-  let last: string | undefined;
-  const chunks = chunkByTime(photos, open.length);
-  open.forEach(({ index }, i) => {
-    if (chunks[i]) last = put(index, chunks[i], {}, last);
-    else result[index] = { ...o.pages[index], elements: [] };
-  });
-  return { pages: result, omitted };
+  return { pages, omitted: fillSlots(o, pages, slots, photos) + duplicates };
 }

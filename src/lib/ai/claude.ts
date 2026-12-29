@@ -12,7 +12,7 @@ export const PRICE = { input: 4 / 1e6, output: 20 / 1e6 };
 export class AiError extends Error {}
 
 export type Image = { alias: string; jpeg: Buffer };
-export type Ask<T> = { apiKey: string; system: string; prompt: string; images: Image[]; schema: z.ZodType<T>; signal: AbortSignal; onText?: (soFar: string) => void };
+export type Ask<T> = { apiKey: string; system: string; prompt: string; images: Image[]; schema: z.ZodType<T>; signal: AbortSignal; onText?: (soFar: string) => void; effort?: "low" | "medium"; maxTokens?: number };
 
 /** Fragt nur die Modellbeschreibung ab, das kostet nichts. */
 export async function verifyKey(apiKey: string): Promise<void> {
@@ -36,9 +36,9 @@ export async function ask<T>(o: Ask<T>): Promise<{ value: T; cost: number }> {
   let message: Anthropic.Beta.BetaMessage;
   try {
     const stream = client.beta.messages.stream({
-      model: MODEL, max_tokens: MAX_TOKENS, thinking: { type: "adaptive" }, system: o.system, messages: [{ role: "user", content }],
+      model: MODEL, max_tokens: o.maxTokens ?? MAX_TOKENS, thinking: { type: "adaptive" }, system: o.system, messages: [{ role: "user", content }],
       // Nur das Schema übergeben und selbst prüfen: Der Parser des SDK würfe bei abgeschnittener Antwort, bevor stop_reason sichtbar ist.
-      output_config: { effort: "medium", format: { type: "json_schema", schema: zodOutputFormat(o.schema).schema } },
+      output_config: { effort: o.effort ?? "medium", format: { type: "json_schema", schema: zodOutputFormat(o.schema).schema } },
       betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
     }, { signal: o.signal });
     if (o.onText) stream.on("text", (_d, all) => o.onText!(all));

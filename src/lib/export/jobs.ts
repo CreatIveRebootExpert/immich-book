@@ -85,7 +85,7 @@ async function work() {
   }
 }
 
-export async function startExport(project: { id: string; document: string }, o: z.infer<typeof exportOptions>) {
+export async function startExport(project: { id: string; document: string; blockedPeople: string }, o: z.infer<typeof exportOptions>) {
   if (await db.exportJob.count({ where: { projectId: project.id, status: { in: ["QUEUED", "RUNNING"] } } })) throw new HttpError(409, "Für dieses Buch läuft bereits ein Export.");
   // Momentaufnahme: Spätere Änderungen am Buch beeinflussen den laufenden Export nicht.
   return enqueue(project.id, { ...o, book: readBook(project) });

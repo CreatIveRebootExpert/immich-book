@@ -26,6 +26,42 @@ In `.env` außerdem setzen:
 
 Jeder Nutzer hinterlegt in den Einstellungen einen eigenen API-Key. Nötig sind nur Leserechte: `user.read`, `album.read`, `asset.read`, `asset.view`, `asset.download`, `face.read`, `person.read`. Der Key liegt verschlüsselt in der Datenbank und wird nie an den Browser geschickt.
 
+## Neues Buch
+
+Ein Assistent fragt nacheinander Album, gesperrte Personen, Serien, Titel, Druckformat, Umfang, Gestaltung (Buchstil, Schriften, Titelseite) und Kapitel ab und zeigt dabei eine Vorschau. Danach ist das Buch fertig angeordnet. „Leeres Buch anlegen“ überspringt die Anordnung.
+
+Ein Kapitel beginnt nach einer Pause von mindestens 6 Stunden, oder nach einem Ortswechsel mit mindestens 1 Stunde Pause. Es hat mindestens 5 Fotos, und je Kapitel sind 4 Seiten nötig. Jedes beginnt mit einer Kapitelseite mit Datum und Ort. Dieselbe Anordnung steht im Editor unter „Anordnen“ und im MCP-Werkzeug `auto_layout`.
+
+## Abwechslung beim Anordnen
+
+Im Assistenten (Schritt „Umfang“), unter „Anordnen“ und im MCP-Werkzeug `auto_layout` gibt es drei Stufen:
+
+- **Ruhig:** gleichmäßige Raster mit Rand.
+- **Abwechslungsreich** (voreingestellt): dazwischen Vollbilder, randlose Mosaike, Sofortbild-Collagen und Panoramen über die Doppelseite.
+- **Kreativ:** mehr Collagen und Panoramen, mit Ornamenten.
+
+Große Bilder brauchen Seiten. Reicht der Platz nicht, werden sie seltener, statt dass Fotos wegfallen, und die App schlägt eine Seitenzahl vor. Vollbilder und Panoramen bekommen nur Fotos mit genug Auflösung, Panoramen außerdem nur solche ohne Gesicht im Falz.
+
+## Serien
+
+„Aus Serien nur das beste Foto“ ist voreingestellt, im Assistenten im Schritt „Serien“ und unter „Anordnen“. Eine Serie sind ähnliche Fotos mit höchstens 30 Sekunden Abstand zum vorigen, oder was Immich als Duplikat meldet. Ein Favorit oder die höhere Bewertung gewinnt, sonst die Schärfe (vor allem der Gesichter), bei Gleichstand mehr Gesichter.
+
+- Die übrigen Fotos verwenden Anordnung und Claude nicht. Ein MCP-Agent sieht sie als „aussortiert“ und darf sie trotzdem wählen. In der Fotoleiste sind sie als „Serie“ markiert.
+- Im Schritt „Serien“ und im Editor unter „Serien“ wählst du je Buch ein anderes Foto oder behältst mehrere.
+- Jedes Foto wird einmal auf dem Server vermessen, ohne KI-Modell. Beim ersten Mal dauert das bei großen Alben spürbar.
+- Geschlossene Augen oder ein ungünstiger Gesichtsausdruck werden nicht erkannt.
+
+## Gesperrte Personen
+
+Je Buch wählst du Personen aus, die nicht hinein sollen: im Assistenten im Schritt „Personen“, später im Editor unter „Personen“. Zur Wahl stehen die Personen, die Immich auf den Fotos erkannt hat.
+
+- Fotos ab 3 Gesichtern bleiben, wie sie sind.
+- Bei 1 oder 2 Gesichtern schneidet die App die Person seitlich weg, sofern die andere ganz im Bild bleibt. Sonst lässt sie das Foto weg.
+- Anordnung, Claude und MCP-Agenten halten sich daran. Von Hand kannst du die Fotos weiter einfügen; sie sind in der Fotoleiste markiert, und die Druckprüfung warnt, wenn die Person zu sehen ist.
+- In einem vorhandenen Buch verteilt erst „Anordnen“ die Fotos neu.
+
+Der Zuschnitt schätzt die Körperbreite aus der Größe des Gesichts. Sieh dir beschnittene Fotos vor dem Druck an.
+
 ## Gestaltung
 
 Im Editor unter „Gestaltung“ wählst du einen Buchstil (Farben und Schriften für das ganze Buch) und fügst Formen, Ornamente oder eigene SVG-Grafiken ein. Unter „Vorlagen“ stehen gestaltete Seiten und Doppelseiten. Von eigenen SVG-Grafiken werden nur die Umrisse in einer Farbe übernommen.
@@ -63,7 +99,12 @@ Die App bringt einen MCP-Server unter `APP_URL/api/mcp` mit. Damit legt dein eig
 
 Standardmäßig aus. Jeder Nutzer kann sie in den Einstellungen mit einem eigenen Anthropic-Schlüssel einschalten und dort wieder abschalten.
 
-„Anordnen“ bietet dann drei Umfänge: ganzes Buch, eine Seite, nur Texte. Vorher siehst du die geschätzten Kosten, danach einen Vorschlag zum Übernehmen oder Verwerfen. Fotos und Personennamen werden nur gesendet, wenn du es für das jeweilige Buch freigibst. Titel, Texte, Zeiten, Orte und Beschreibungen gehen immer mit. Anthropic speichert Anfragen an das verwendete Modell 30 Tage. Entfernt werden nur Namen, die Immich als Person kennt.
+„Anordnen“ bietet dann vier Umfänge: sparsam, ganzes Buch, eine Seite, nur Texte. Vorher siehst du die geschätzten Kosten, danach einen Vorschlag zum Übernehmen oder Verwerfen.
+
+- **Sparsam** (vorausgewählt, auch als letzter Schritt im Assistenten): Die App ordnet selbst an, Claude schreibt nur Titel und Text je Kapitel. Gesendet werden Buchtitel, Anlass und je Kapitel Zeitraum, Orte, Fotozahl, bis zu drei Beschreibungen, Schlagworte und freigegebene Namen, nie Fotos.
+- **Ganzes Buch, Seite, nur Texte:** Claude bekommt Angaben zu jedem Foto. Titel, Texte, Zeiten, Orte und Beschreibungen gehen immer mit, Fotos nur, wenn du sie für das Buch freigibst.
+
+Personennamen werden in allen Fällen nur gesendet, wenn du sie für das Buch freigibst. Entfernt werden nur Namen, die Immich als Person kennt. Anthropic speichert Anfragen an das verwendete Modell 30 Tage.
 
 ## Sicherung
 

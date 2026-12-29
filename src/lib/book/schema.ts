@@ -165,13 +165,17 @@ export const printSchema = z
   });
 export type PrintSettings = z.infer<typeof printSchema>;
 
-export const faceSchema = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number(), name: z.string().nullable() });
+export const faceSchema = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number(), name: z.string().nullable(), /** Kennung der Person in Immich */ person: z.string().optional() });
 /** Momentaufnahme der Immich-Metadaten, damit Layout und Prüfung ohne Serverabfrage auskommen */
 export const assetSchema = z.object({
   id: z.uuid(), name: z.string(), mime: z.string(), width: z.number().positive(), height: z.number().positive(), takenAt: z.string(),
   place: z.string().nullable(), description: z.string().nullable(), favorite: z.boolean(), rating: z.number().nullable(),
   people: z.array(z.string()), tags: z.array(z.string()), duplicateId: z.string().nullable(), camera: z.string().nullable(),
   faces: z.array(faceSchema).optional(),
+  /** Gesperrte Personen auf dem Foto, siehe blocked.ts */
+  avoid: z.object({ faces: z.array(faceSchema), keep: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).nullable() }).optional(),
+  /** Serie ähnlicher Aufnahmen, siehe series.ts */
+  series: z.object({ id: z.string(), keep: z.boolean(), auto: z.boolean() }).optional(),
 });
 export type Asset = z.infer<typeof assetSchema>;
 

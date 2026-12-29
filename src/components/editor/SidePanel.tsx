@@ -1,6 +1,8 @@
 "use client";
 import Image from "next/image";
 import { useMemo, useState } from "react";
+import { leftOut } from "@/lib/book/blocked";
+import { outOfSeries } from "@/lib/book/series";
 import { BACKGROUNDS, DEFAULT_PRINT } from "@/lib/book/presets";
 import type { Background } from "@/lib/book/types";
 import { api } from "@/lib/fetcher";
@@ -41,6 +43,7 @@ function Photos({ loading, error }: { loading: boolean; error: string }) {
   const features = useEditor((s) => s.features);
   const albumId = useEditor((s) => s.project.albumId);
   const pages = useEditor((s) => s.doc.pages);
+  const assets = useEditor((s) => s.assets);
   const [text, setText] = useState("");
   const [only, setOnly] = useState<"all" | "unused" | "favorite">("all");
   const [hits, setHits] = useState<{ label: string; ids: string[] } | null>(null);
@@ -84,13 +87,15 @@ function Photos({ loading, error }: { loading: boolean; error: string }) {
       {loading && <p className="text-muted">Fotos werden geladen …</p>}
       {!loading && !error && <p className="text-muted" data-testid="photo-count">{list.length} von {photos.length} Fotos</p>}
       <ul className="grid grid-cols-2 gap-1.5">
-        {list.map((p) => (
+        {list.map((p, i) => (
           <li key={p.id} className="group relative [content-visibility:auto]">
             <button className="relative block aspect-square w-full cursor-grab overflow-hidden rounded-md bg-paper" title={`${p.name}: ziehen oder doppelklicken`} aria-label={`${p.name} einfügen`} draggable
               onDragStart={(e) => { rememberAsset(p); e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(p)); e.dataTransfer.effectAllowed = "copy"; }} onDoubleClick={() => placePhoto(p)} onKeyDown={(e) => { if (e.key === "Enter") placePhoto(p); }}>
-              <Image src={imageUrl(p.id, "thumb")} alt="" fill unoptimized sizes="8rem" draggable={false} className="object-contain" loading="lazy" />
+              <Image src={imageUrl(p.id, "thumb")} alt="" fill unoptimized sizes="8rem" draggable={false} className="object-contain" loading={i < 6 ? "eager" : "lazy"} />
             </button>
             {used.has(p.id) && <span className="absolute top-1 left-1 rounded bg-accent px-1.5 text-xs font-medium text-white" title="Verwendungen im Buch">{used.get(p.id)}×</span>}
+            {assets[p.id]?.avoid && <span className="absolute top-1 right-1 rounded bg-danger px-1.5 text-xs font-medium text-white" title={leftOut(assets[p.id]) ? "Gesperrte Person: Die Automatik lässt das Foto weg." : "Gesperrte Person: Die Automatik schneidet sie weg."}>{leftOut(assets[p.id]) ? "gesperrt" : "Zuschnitt"}</span>}
+            {assets[p.id] && outOfSeries(assets[p.id]) && <span className="absolute bottom-1 left-1 rounded bg-panel/90 px-1.5 text-xs font-medium" title="Serie ähnlicher Fotos: Die Automatik nimmt ein anderes.">Serie</span>}
             <button className="absolute right-1 bottom-1 cursor-pointer rounded bg-panel/90 px-1.5 text-xs font-medium" onClick={() => setDetail(p)} aria-label={`Details zu ${p.name}`}>Info</button>
           </li>
         ))}

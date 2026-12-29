@@ -4,20 +4,24 @@ import { useEffect, useRef, useState } from "react";
 import { setCustomFonts } from "@/lib/fonts/browser";
 import { api } from "@/lib/fetcher";
 import type { Features, Photo } from "@/lib/immich/types";
+import { knownLooks } from "../series";
 import { copy, duplicate, layer, nudge, paste, remove } from "./actions";
+import { loadAssets } from "./assets";
 import { AutoDialog } from "./AutoDialog";
 import { Canvas, type ViewOptions } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
 import { Inspector } from "./Inspector";
 import { PageStrip } from "./PageStrip";
+import { PeopleDialog } from "./PeopleDialog";
 import { PrintDialog } from "./PrintDialog";
 import { ReleasesDialog } from "./ReleasesDialog";
 import { SidePanel } from "./SidePanel";
+import { SeriesDialog } from "./SeriesDialog";
 import { followServer, goTo, init, redo, resolveConflict, saveNow, select, undo, useEditor, type InitProps } from "./store";
 import { Dialog, IconButton } from "./ui";
 import { VersionsDialog } from "./VersionsDialog";
 
-type Open = "print" | "export" | "auto" | "versions" | "releases" | null;
+type Open = "print" | "export" | "auto" | "versions" | "releases" | "people" | "series" | null;
 const SAVE = { saved: "Gespeichert", dirty: "Änderungen …", saving: "Speichert …", error: "Nicht gespeichert", conflict: "Konflikt" };
 
 export function Editor(props: InitProps) {
@@ -35,6 +39,17 @@ export function Editor(props: InitProps) {
   const editText = () => { textRef.current?.focus(); textRef.current?.select(); };
 
   const albumId = props.project.albumId;
+  const hasBlocked = props.project.blockedPeople.length > 0;
+  const measurable = !props.project.series.off;
+  const albumPhotos = useEditor((s) => s.photos);
+  // Für die Markierungen in der Fotoleiste; gemessen wird hier nichts Neues.
+  useEffect(() => {
+    if (!albumId || !albumPhotos.length) return;
+    void (async () => {
+      const marks = hasBlocked || (measurable && Object.keys(await knownLooks(albumId, albumPhotos.map((p) => p.id))).length > 0);
+      if (marks) await loadAssets({ measure: false });
+    })().catch(() => {});
+  }, [albumId, albumPhotos, hasBlocked, measurable]);
   useEffect(() => {
     if (!albumId) return;
     const stop = new AbortController();
@@ -122,6 +137,8 @@ export function Editor(props: InitProps) {
           {[1, 1.5, 2, 3, 4].map((z) => <option key={z} value={z}>{z === 1 ? "Einpassen" : `${z * 100} %`}</option>)}
         </select>
         <button className="btn" onClick={() => setOpen("versions")}>Versionen</button>
+        <button className="btn" onClick={() => setOpen("people")}>Personen</button>
+        <button className="btn" onClick={() => setOpen("series")}>Serien</button>
         <button className="btn" onClick={() => setOpen("releases")}>Freigaben</button>
         <button className="btn" onClick={() => setOpen("print")}>Druck</button>
         <button className="btn" onClick={() => setOpen("auto")}>Anordnen</button>
@@ -138,6 +155,8 @@ export function Editor(props: InitProps) {
       {open === "auto" && <AutoDialog onClose={() => setOpen(null)} />}
       {open === "versions" && <VersionsDialog onClose={() => setOpen(null)} />}
       {open === "releases" && <ReleasesDialog onClose={() => setOpen(null)} />}
+      {open === "people" && <PeopleDialog onClose={() => setOpen(null)} />}
+      {open === "series" && <SeriesDialog onClose={() => setOpen(null)} />}
       {save === "conflict" && <Conflict />}
     </div>
   );

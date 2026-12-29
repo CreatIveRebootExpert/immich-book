@@ -9,29 +9,35 @@ const LIMIT = 4 * 1024 ** 3;
 const running = new Map<string, Promise<Buffer>>();
 let writes = 0;
 
+const file = (userId: string, key: string) => {
+  const name = sha256(key);
+  return path.join(env.dataDir, "cache", userId, name.slice(0, 2), name);
+};
+
+/** Nur was schon im Cache liegt, ohne etwas zu erzeugen */
+export const peek = (userId: string, key: string): Promise<Buffer | null> => readFile(file(userId, key)).catch(() => null);
+
 /** Plattencache je Nutzer: fremde Bilder sind so nie über den Cache erreichbar. */
 export async function cached(userId: string, key: string, make: () => Promise<Buffer>): Promise<Buffer> {
-  const name = sha256(key);
-  const dir = path.join(env.dataDir, "cache", userId, name.slice(0, 2));
-  const file = path.join(dir, name);
+  const target = file(userId, key);
   try {
-    const hit = await readFile(file);
+    const hit = await readFile(target);
     const now = new Date();
-    void utimes(file, now, now).catch(() => {});
+    void utimes(target, now, now).catch(() => {});
     return hit;
   } catch {}
-  const pending = running.get(file);
+  const pending = running.get(target);
   if (pending) return pending;
   const job = (async () => {
     const data = await make();
-    await mkdir(dir, { recursive: true });
-    const tmp = `${file}.${nanoid(6)}.tmp`;
+    await mkdir(path.dirname(target), { recursive: true });
+    const tmp = `${target}.${nanoid(6)}.tmp`;
     await writeFile(tmp, data);
-    await rename(tmp, file);
+    await rename(tmp, target);
     if (++writes % 200 === 0) void prune().catch(console.error);
     return data;
-  })().finally(() => running.delete(file));
-  running.set(file, job);
+  })().finally(() => running.delete(target));
+  running.set(target, job);
   return job;
 }
 
