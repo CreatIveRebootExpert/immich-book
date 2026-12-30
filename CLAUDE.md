@@ -7,7 +7,7 @@ Next.js 16, React 19, Prisma/SQLite, sharp, Playwright-Chromium, Ghostscript. Ob
 ## Arbeitsablauf
 
 1. **Issue:** Aus jeder Anforderung wird zuerst ein GitHub-Issue auf Deutsch (`gh issue create`): Ziel und Abnahmekriterien. Vorher nach einem passenden offenen Issue suchen; unabhängige Anforderungen bekommen je ein eigenes.
-2. **Branch:** Je Issue ein Branch von aktuellem `origin/main`, benannt `<nummer>-<stichwort>`. Nie direkt auf `main` arbeiten: Jeder Push dorthin löst ein Deployment aus.
+2. **Branch:** Je Issue ein Branch von aktuellem `origin/main`, benannt `<nummer>-<stichwort>`. Nie direkt auf `main` arbeiten: Ein Push dorthin löst ein Deployment aus, außer er ändert nur Dokumentation (`paths-ignore` in `deploy.yml`).
 3. **Commit:** Nach jeder abgeschlossenen Änderung ohne Rückfrage committen, vorher `npm run check` (bei reinen Textänderungen nicht nötig). Nur eigene Änderungen aufnehmen, nichts uncommittet liegen lassen.
 4. **Pull Request:** Branch pushen und PR gegen `main` öffnen, mit `Closes #<nummer>` in der Beschreibung. Nacharbeiten kommen in denselben Branch. Zusammengeführt wird nur auf ausdrücklichen Wunsch des Nutzers.
 
