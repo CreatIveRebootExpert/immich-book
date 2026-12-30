@@ -57,6 +57,12 @@ body {
   .btn-danger { @apply text-danger; }
   .btn-icon { @apply px-2; }
   .btn[aria-pressed="true"] { @apply text-accent; border-color: var(--color-accent); background: var(--color-accent-soft); }
+  /* Umschalter aus Radioknöpfen: Pfeiltasten und Vorlesen kommen vom Browser. */
+  .segments { @apply inline-flex rounded-full border p-1; border-color: rgb(120 135 160 / 0.28); background: rgb(120 135 160 / 0.12); }
+  .segments label { @apply relative cursor-pointer rounded-full px-4 py-1.5 font-medium; }
+  .segments input { @apply absolute inset-0 m-0 cursor-pointer appearance-none rounded-full; }
+  .segments label:has(:checked) { @apply text-accent; background: linear-gradient(180deg, #fff, rgb(255 255 255 / 0.75)); box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgb(30 45 75 / 0.16); }
+  .segments label:has(:disabled) { @apply cursor-not-allowed opacity-45; }
   .field { @apply w-full rounded-xl border px-3 py-1.5; border-color: rgb(120 135 160 / 0.3); background: rgb(255 255 255 / 0.72); box-shadow: inset 0 1px 3px rgb(30 45 75 / 0.08); }
   .label { @apply mb-1 block text-xs font-medium text-muted; }
   .card { @apply rounded-2xl; }

@@ -216,3 +216,20 @@ Belege: `10-bibliothek.spec.ts`; Sichtprüfung per Bildschirmfoto mit dem Test-I
 - [ ] Anmeldung mit echtem Immich und Google (mit Nachbauten: ja)
 
 Belege: `accounts.test.ts`, `client.test.ts`, `1-konten-immich.spec.ts`, `ablauf.spec.ts`.
+
+## M13: Kapitel als Reise (Ergänzung vom 30.12.2026)
+
+- [x] Schritt „Kapitel“ mit drei Modi: Blanko, Intelligent (voreingestellt), Reise
+- [x] Karte im Kartenstil von Immich mit Fotospots, Sammelspots samt Zeitraum und Strecken; ohne WebGL bleibt die Kapitelliste
+- [x] Sammelspot mit Radius und Name, mit Vorschlägen aus der Ortssuche von Immich; ein Kapitel je Besuch
+- [x] Neun Verkehrsmittel als eigene Icons, vorab geschätzt aus Entfernung und Zeit
+- [x] Icon auf der Kapitelseite und Routenseite im Buch, einzeln zuschaltbar
+- [x] Zu wenige Seiten werden gemeldet, nichts wird still zusammengelegt
+- [x] Koordinaten gelangen weder ins gespeicherte Buch noch zu Claude
+- [x] Strecken übers Meer werden erkannt und nach Tempo als Schiff oder Flugzeug geschätzt
+- [x] Punkte und Sammelspots lassen sich unabhängig vom Radius verknüpfen, auf der Karte und in der Liste
+- [x] Routenseite mit Karte im Buchstil, benannt sind nur die Sammelspots
+- [x] Meer, Wiese, Wald, Wüste, Gebirge und Eis in Landschaftsfarben im Ton des Buchstils, auch nach einem Stilwechsel; nahe Ausschnitte mit Tälern und Gipfeln aus Satellitendaten
+- [ ] Schätzung und Vorschläge passen zu eigenen Reisen (Sichtprüfung mit echtem Immich)
+
+Belege: `trip.test.ts`, `setup.test.ts`, `world.test.ts`, `cover.test.ts`, `client.test.ts`, `9-assistent.spec.ts`; Sichtprüfung der Karte per Bildschirmfoto mit dem echten Kartenstil und dem Test-Immich.

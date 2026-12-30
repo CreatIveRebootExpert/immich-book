@@ -204,3 +204,34 @@ test("M6: großes Album läuft in Abschnitten", async ({ page }) => {
   await expect(page.getByTestId("proposal").locator("li")).toHaveCount(60, { timeout: 20_000 });
   expect((await sent(page)).requests).toHaveLength(2);
 });
+
+test("Sparsam mit Reise: Claude bekommt Ortsnamen, aber keine Koordinaten", async ({ page }) => {
+  await page.goto("/projects/new");
+  await page.getByRole("button", { name: /50 Medien/ }).click();
+  await expect(page.getByRole("radio", { name: /Alle 48 Fotos/ })).toBeChecked();
+  await page.getByRole("button", { name: /\d\. Serien/ }).click();
+  await expect(page.getByRole("status")).toContainText("3 Serien");
+  await page.getByRole("button", { name: /\d\. Kapitel/ }).click();
+  await page.getByRole("radio", { name: "Reise" }).check();
+  await page.getByRole("button", { name: "Sammelspot von Kapitel 1 bearbeiten" }).click();
+  await page.getByTestId("trip-panel").getByLabel("Name").fill("Bei Ada");
+  await page.getByRole("checkbox", { name: /Reiseroute/ }).check();
+  await expect(page.getByTestId("preview")).toContainText("4 Kapitel");
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("radio", { name: /Claude, sparsam/ }).check();
+  await expect(page.getByText("Dazu die Namen der Sammelspots")).toBeVisible();
+  await page.getByRole("button", { name: "Buch anlegen", exact: true }).click();
+  await expect(page.getByTestId("ai-estimate")).toContainText("Geschätzt etwa");
+  await page.getByRole("button", { name: "Texte von Claude holen" }).click();
+  await page.getByRole("button", { name: "Texte übernehmen und Buch öffnen" }).click();
+  await expect(page).toHaveURL(/\/projects\/[a-z0-9]{12,}$/);
+  const { book } = await load(page, page.url().split("/").at(-1)!);
+  const saved = JSON.stringify(book);
+  expect(saved).toContain("Unsere Route");
+  expect(saved).toContain("Bei Ada");
+  expect(saved).toContain("Ein langer Tag am Wasser.");
+  expect(saved).not.toMatch(/"gps"|54\.477/);
+  const request = JSON.stringify((await sent(page)).requests[0]);
+  expect(request).toContain("Skagen");
+  expect(request).not.toMatch(/\bAda\b|54\.4|57\.7|gps|radius/);
+});

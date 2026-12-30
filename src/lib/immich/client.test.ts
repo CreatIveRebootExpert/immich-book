@@ -22,6 +22,22 @@ describe("ImmichClient", () => {
     expect(r.skipped).toBe(1);
     expect(calls[1].body).toMatchObject({ cursor: "abc", filter: { albumIds: { any: ["album"] } } });
   });
+  it("liefert Koordinaten nur auf Wunsch und nur gültige", async () => {
+    const at = (latitude: number | null, longitude: number | null) => ({ fileCreatedAt: "2026-01-01T07:00:00Z", exifInfo: { latitude, longitude } });
+    const items = [asset("1", at(54.4, 9)), asset("2", at(0, 0)), asset("3", at(null, null)), asset("4", at(95, 9))];
+    const { client } = fake(() => [200, { assets: { items, nextPage: null, nextCursor: null } }]);
+    expect((await client.albumPhotos("album")).photos.some((p) => "gps" in p)).toBe(false);
+    expect((await client.albumPhotos("album", true)).photos.map((p) => p.gps)).toEqual([{ lat: 54.4, lon: 9, utc: "2026-01-01T07:00:00Z" }, undefined, undefined, undefined]);
+  });
+  it("sucht Orte und nimmt nur Kartenstile aus dem Web", async () => {
+    const { client, calls } = fake(() => [200, [{ name: "Husum", latitude: 54.4, longitude: 9, admin1name: "Schleswig-Holstein" }]]);
+    expect(await client.searchPlaces("Bad & Husum")).toEqual([{ name: "Husum", region: "Schleswig-Holstein", lat: 54.4, lon: 9 }]);
+    expect(calls[0].url).toBe("/search/places?name=Bad%20%26%20Husum");
+    const style = (mapLightStyleUrl?: string) => fake(() => [200, { mapLightStyleUrl }]).client.mapStyle();
+    expect(await style("https://karte.example/stil.json")).toBe("https://karte.example/stil.json");
+    expect(await style("javascript:alert(1)")).toBeNull();
+    expect(await style()).toBeNull();
+  });
   it("erklärt eine in Immich scheiternde Motivsuche", async () => {
     const { client } = fake(() => [500, { message: "Internal server error" }]);
     await expect(client.smartSearch("album", { query: "Berg" })).rejects.toThrow(/Machine-Learning-Modul/);

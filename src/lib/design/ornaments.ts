@@ -1,3 +1,5 @@
+import { TRANSPORT } from "./transport";
+
 /** Eine Zierform als reine Pfaddaten. Farbe und Größe bestimmt erst das Element auf der Seite. */
 export type ArtPart = { d: string; m?: number[]; evenodd?: boolean; stroke?: number };
 export type Art = { name: string; w: number; h: number; parts: ArtPart[] };
@@ -172,5 +174,6 @@ function corner() {
 export const ORNAMENTS: Record<string, Art> = {
   palm: palm(), fern: fern(), olive: twig("Olivenzweig", 15, false), eucalyptus: twig("Eukalyptus", 13, true), wreath: wreath(), grass: grass(), blossom: flower(), "blossom-branch": blossomBranch(),
   waves: waves(), sun: sun(), mountains: mountains(), torii: torii(), plane: plane(), compass: compass(), heart: heart(), star: star(), flourish: flourish(), divider: divider(), corner: corner(),
+  ...TRANSPORT,
 };
 export const artOf = (el: { ornament: string; art: Art | null }): Art | undefined => el.art ?? ORNAMENTS[el.ornament];

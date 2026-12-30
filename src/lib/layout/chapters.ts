@@ -1,6 +1,7 @@
 import { shownSize, visibleFaces } from "../book/blocked";
 import { pagePrint } from "../book/geometry";
-import type { Asset, Page, PrintSettings } from "../book/types";
+import type { Asset, Element, Page, PrintSettings } from "../book/types";
+import type { TravelMode } from "../book/trip";
 import { designById, placeDesign, type DesignTexts } from "../design/layouts";
 import type { GetMetrics } from "../render/text";
 import { candidates, pickCover, templatePage, usable, withoutDuplicates, type AutoInput } from "./solver";
@@ -74,6 +75,7 @@ function headline(photos: Asset[]): { place: string | null; overline: string; ti
 
 /** Großes Bild oben bevorzugt quer, dazu das nächstbeste für das Sofortbild; zu kleine Fotos zuletzt */
 function heroes(photos: Asset[], print: PrintSettings): Asset[] {
+  if (photos.length < 2) return photos;
   const score = (a: Asset) => (a.favorite ? 8 : 0) + (a.rating ?? 0) + (visibleFaces(a).length ? 2 : 0);
   const best = (list: Asset[], extra: (a: Asset) => number) => list.reduce((x, y) => (score(y) + extra(y) > score(x) + extra(x) ? y : x));
   const big = best(photos, (a) => (shownSize(a).width > shownSize(a).height ? 4 : 0) + 100 * enough(a, print.width + 2 * print.bleed, print.height / 2 + print.bleed, print));
@@ -86,15 +88,20 @@ export function suggestPages(photos: Asset[], variety: Variety, perPage: number,
   const each = averagePerPage(variety, perPage);
   const found = chapters ? detectChapters(list, Math.floor(list.length / each / PAGES_PER_CHAPTER)).length : 1;
   const openers = found < 2 ? 0 : found;
-  const pages = 1 + openers + Math.ceil(Math.max(0, list.length - 1 - 2 * openers) / each);
-  return Math.min(Math.floor(300 / multiple) * multiple, Math.max(multiple, Math.ceil(pages / multiple) * multiple));
+  return roundPages(1 + openers + Math.ceil(Math.max(0, list.length - 1 - 2 * openers) / each), multiple);
 }
+const roundPages = (pages: number, multiple: number) => Math.min(Math.floor(300 / multiple) * multiple, Math.max(multiple, Math.ceil(pages / multiple) * multiple));
+/** Wie suggestPages für feste Kapitel, dazu die Seite mit der Route */
+export const suggestGroupPages = (groups: { photos: unknown[] }[], route: boolean, variety: Variety, perPage: number, multiple: number) =>
+  roundPages(1 + Number(route) + groups.reduce((n, g) => n + 1 + Math.ceil(Math.max(0, g.photos.length - 2) / averagePerPage(variety, perPage)), 0), multiple);
 
 export type CoverSetup = { design: "title-photo" | "title-ornament" | "simple"; photo?: string | null; overline?: string; subtitle?: string };
 export type ChapterTexts = Record<string, { title?: string; body?: string }>;
 export type Chapter = { /** Kennung des ersten Fotos, bleibt bei anderer Seitenzahl gleich */ id: string; page: number; assets: Asset[]; place: string | null; overline: string; title: string };
-export type ArrangeInput = AutoInput & { chapters?: boolean; texts?: ChapterTexts; cover?: CoverSetup; metrics?: GetMetrics; variety?: Variety };
-export type Arranged = { pages: Page[]; omitted: number; chapters: Chapter[]; /** Seiten, auf denen ein Text nicht ganz passt */ tight: number[] };
+/** Vorgegebenes Kapitel; `photos` enthält auch das Titelfoto und Fotos, die dann keinen Platz finden. */
+export type Group = { id: string; title: string; photos: Asset[]; /** Verkehrsmittel der Anreise */ icon?: TravelMode };
+export type ArrangeInput = AutoInput & { /** Ohne Angabe erkennt der Code die Kapitel selbst. */ chapters?: boolean | Group[]; /** Zeichnet die erste Innenseite, etwa die Reiseroute */ intro?: (index: number) => Element[]; texts?: ChapterTexts; cover?: CoverSetup; metrics?: GetMetrics; variety?: Variety };
+export type Arranged = { pages: Page[]; omitted: number; chapters: Chapter[]; /** Seite aus `intro` */ intro: number | null; /** Seiten, auf denen ein Text nicht ganz passt */ tight: number[] };
 
 /**
  * Wie autoLayout, zusätzlich mit gestalteter Titelseite und je Kapitel einer Kapitelseite.
@@ -105,36 +112,47 @@ export function arrangeBook(o: ArrangeInput): Arranged {
   let { photos } = found;
   let pages = [...o.pages];
   const tight: number[] = [];
-  const design = (index: number, id: string, list: Asset[], texts: DesignTexts) => {
-    const r = placeDesign({ pages, print: o.print, style: o.style }, index, { design: designById(id)!, photos: list, texts, makeId: o.makeId, metrics: o.metrics });
+  const design = (index: number, id: string, list: Asset[], texts: DesignTexts, icon?: TravelMode) => {
+    const r = placeDesign({ pages, print: o.print, style: o.style }, index, { design: designById(id)!, photos: list, texts, icon, makeId: o.makeId, metrics: o.metrics });
     pages = r.pages;
     if (r.tight.length) tight.push(index);
   };
 
+  const given = Array.isArray(o.chapters) ? o.chapters : null;
+  // Das einzige Foto eines vorgegebenen Kapitels bleibt dort, auch wenn es auf dem Titel steht.
+  const alone = new Set(given?.flatMap((g) => { const own = g.photos.filter((p) => photos.includes(p)); return own.length === 1 ? own : []; }));
   if (slots.length > 1 && slots[0] === 0 && photos.length) {
     const cover = o.cover ?? { design: "simple" as const };
     const print = pagePrint(o.print, 0);
-    const large = photos.filter((p) => enough(p, print.width, print.height * 0.62, print) === 1);
-    const picked = photos.find((p) => p.id === cover.photo) ?? pickCover(cover.design === "title-photo" && large.length ? large : photos);
+    const free = photos.some((p) => !alone.has(p)) ? photos.filter((p) => !alone.has(p)) : photos;
+    const large = free.filter((p) => enough(p, print.width, print.height * 0.62, print) === 1);
+    const picked = photos.find((p) => p.id === cover.photo) ?? pickCover(cover.design === "title-photo" && large.length ? large : free);
     if (cover.design === "simple") templatePage(o, pages, 0, [picked], { title: o.title });
     else design(0, cover.design, cover.design === "title-photo" ? [picked] : [], { title: o.title, overline: cover.overline, subtitle: cover.subtitle });
-    if (cover.design !== "title-ornament") photos = photos.filter((p) => p !== picked);
+    if (cover.design !== "title-ornament") photos = photos.filter((p) => p !== picked || alone.has(p));
     slots.shift();
   }
 
-  const groups = o.chapters === false ? [photos] : detectChapters(photos, Math.floor(slots.length / PAGES_PER_CHAPTER));
+  const intro = o.intro && slots.length ? slots.shift()! : null;
+  if (intro !== null) pages[intro] = { ...pages[intro], elements: o.intro!(intro) };
+  const left = new Set(photos);
+  const groups: (Omit<Group, "title"> & { title?: string; list: Asset[] })[] = given
+    ? given.map((g) => ({ ...g, list: g.photos.filter((p) => left.has(p)) })).filter((g) => g.list.length)
+    : (o.chapters === false ? [photos] : detectChapters(photos, Math.floor(slots.length / PAGES_PER_CHAPTER))).map((list) => ({ id: list[0]?.id ?? "", photos: list, list }));
   const variety = o.variety ?? "calm";
-  if (groups.length < 2) return { pages, omitted: fillRhythm({ ...o, variety }, pages, slots, photos).omitted + duplicates, chapters: [], tight };
+  if (groups.length < (given ? 1 : 2)) return { pages, omitted: fillRhythm({ ...o, variety }, pages, slots, photos).omitted + duplicates, chapters: [], intro, tight };
 
-  const share = sharePages(groups.map((g) => g.length - 2), slots.length - groups.length);
+  const share = sharePages(groups.map((g) => Math.max(0, g.list.length - 2)), slots.length - groups.length);
   const chapters: Chapter[] = [];
   let omitted = duplicates, at = 0, beat = 0;
-  groups.forEach((group, i) => {
-    const id = group[0].id, page = slots[at++];
-    const head = headline(group), own = o.texts?.[id];
-    const title = own?.title?.trim() || head.title;
+  groups.forEach(({ id, title: name, photos: all, list: group, icon }, i) => {
+    const page = slots[at++];
+    const head = headline(all), own = o.texts?.[id];
+    // Neben einem vorgegebenen Namen steht immer der Zeitraum.
+    if (name) head.overline = dateRange(all);
+    const title = own?.title?.trim() || name || head.title;
     const top = heroes(group, pagePrint(o.print, page));
-    design(page, "chapter", top, { overline: head.overline, title, body: own?.body });
+    design(page, top.length < 2 ? "side-story" : "chapter", top, { overline: head.overline, title, body: own?.body }, icon);
     const content = slots.slice(at, (at += share[i]));
     const filled = fillRhythm({ ...o, pages, variety }, pages, content, group.filter((p) => !top.includes(p)), beat);
     omitted += filled.omitted;
@@ -142,5 +160,5 @@ export function arrangeBook(o: ArrangeInput): Arranged {
     chapters.push({ id, page, assets: group, ...head, title });
   });
   for (const i of slots.slice(at)) pages[i] = { ...pages[i], elements: [] };
-  return { pages, omitted, chapters, tight };
+  return { pages, omitted, chapters, intro, tight };
 }

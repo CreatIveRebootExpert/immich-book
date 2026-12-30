@@ -4,7 +4,9 @@ import type { Asset, Background, BookStyle, Element, OrnamentElement, Page, Phot
 import { smartCrop } from "../layout/solver";
 import { FALLBACK, layoutText, type GetMetrics } from "../render/text";
 import { captionStyle, roleText } from "./apply";
+import type { TravelMode } from "../book/trip";
 import { ORNAMENTS } from "./ornaments";
+import { transportId } from "./transport";
 
 export type DesignTexts = Partial<Record<TextRole, string>>;
 type Side2 = { side: Side; elements: Element[] };
@@ -14,7 +16,7 @@ type Sheet = {
   photo(r: Rect, more?: Partial<PhotoElement>): void;
   polaroid(cx: number, cy: number, w: number, rotation: number, caption?: string, ratio?: number): void;
   /** Setzt Texte untereinander und liefert die Unterkante */
-  stack(r: Rect, align: "left" | "center" | "right", items: ("overline" | "title" | "subtitle" | "body" | "caption" | "rule")[], valign?: "top" | "middle" | "bottom", /** vergrößert die Schrift, für Titelseiten */ scale?: number): number;
+  stack(r: Rect, align: "left" | "center" | "right", items: ("overline" | "title" | "subtitle" | "body" | "caption" | "rule" | "icon")[], valign?: "top" | "middle" | "bottom", /** vergrößert die Schrift, für Titelseiten */ scale?: number): number;
   ornament(cx: number, cy: number, size: number, rotation: number, more?: Partial<OrnamentElement>): void;
 };
 export type Design = { id: string; name: string; hint: string; spread: boolean; photos: number; texts: TextRole[]; draw: (left: Sheet, right: Sheet) => void };
@@ -63,7 +65,7 @@ export const DESIGNS: Design[] = [
       const x = outerLeft ? w + gap : p.safe.x;
       const right = outerLeft ? p.safe.x + p.safe.w : p.W - w - gap;
       p.ornament(outerLeft ? p.W * 0.9 : p.W * 0.1, p.H * 0.94, p.W * 0.36, outerLeft ? 180 : -70);
-      p.stack({ x, y: p.H * 0.16, w: right - x, h: p.H * 0.62 }, "left", ["overline", "title", "rule", "body"], "middle");
+      p.stack({ x, y: p.H * 0.16, w: right - x, h: p.H * 0.62 }, "left", ["icon", "overline", "title", "rule", "body"], "middle");
     } },
   { id: "polaroids", name: "Drei Sofortbilder", hint: "Locker gestreute Sofortbilder unter einer Überschrift", spread: false, photos: 3, texts: ["overline", "title", "caption"],
     draw(_, p) {
@@ -96,10 +98,10 @@ function story(p: Sheet, top: number) {
   const w = Math.min(p.safe.w * 0.42, space * 0.82);
   p.polaroid(p.safe.x + w * 0.54, p.H * top + space / 2, w, -3, "caption");
   const x = p.safe.x + w * 1.08 + 8 * p.k;
-  p.stack({ x, y: p.H * top, w: p.safe.x + p.safe.w - x, h: space }, "left", ["overline", "title", "body"], "middle");
+  p.stack({ x, y: p.H * top, w: p.safe.x + p.safe.w - x, h: space }, "left", ["icon", "overline", "title", "body"], "middle");
 }
 
-export type DesignInput = { design: Design; photos: (Asset | null)[]; texts: DesignTexts; print: PrintSettings; style: BookStyle; side: Side; makeId: () => string; metrics?: GetMetrics; /** Platzhalter für fehlende Texte, im Editor erwünscht */ samples?: boolean };
+export type DesignInput = { design: Design; photos: (Asset | null)[]; texts: DesignTexts; print: PrintSettings; style: BookStyle; side: Side; makeId: () => string; metrics?: GetMetrics; /** Verkehrsmittel der Anreise, nur in Gestaltungen für Kapitelanfänge */ icon?: TravelMode; /** Platzhalter für fehlende Texte, im Editor erwünscht */ samples?: boolean };
 /** Baut die Seite oder Doppelseite; bei einer einzelnen Seite steht sie unter `right`, gleich auf welcher Seite sie liegt. */
 export function buildDesign(o: DesignInput): { left: Element[]; right: Element[]; background: Background; /** Texte, die nicht in die Gestaltung passen */ tight: TextRole[] } {
   const { print, style } = o;
@@ -130,9 +132,10 @@ export function buildDesign(o: DesignInput): { left: Element[]; right: Element[]
         }
       },
       stack(r, align, items, valign = "top", scale = 1) {
-        type Part = { role: TextRole | "rule"; h: number; el: TextElement | null };
+        type Part = { role: TextRole | "rule" | "icon"; h: number; el: TextElement | null };
         const parts = items.flatMap((role): Part[] => {
           if (role === "rule") return [{ role, h: 6 * k, el: null }];
+          if (role === "icon") return o.icon ? [{ role, h: 11 * k, el: null }] : [];
           const text = words(role);
           return text ? [{ role, h: 0, el: roleText(o.makeId(), style, role, { x: r.x, y: 0, w: r.w, h: 500 }, text, { align, sizePt: Math.round(style.roles[role].sizePt * (role === "title" ? scale : 1 + (scale - 1) / 2) * 2) / 2 }) }] : [];
         }).filter((p, i, all) => p.role !== "rule" || (i > 0 && i < all.length - 1));
@@ -149,7 +152,10 @@ export function buildDesign(o: DesignInput): { left: Element[]; right: Element[]
         if (total > r.h + 0.1) { const last = parts.findLast((p) => p.el); if (last) tight.add(last.role as TextRole); }
         let y = valign === "top" ? r.y : valign === "middle" ? r.y + Math.max(0, (r.h - total) / 2) : r.y + r.h - total;
         for (const p of parts) {
-          if (p.el) add({ ...p.el, y: r2(y), h: r2(Math.min(p.h, Math.max(4, r.y + r.h - y))) });
+          if (p.role === "icon") {
+            const w = p.h;
+            add({ id: o.makeId(), type: "ornament", ornament: transportId(o.icon!), art: null, x: r2(align === "left" ? r.x : align === "right" ? r.x + r.w - w : r.x + (r.w - w) / 2), y: r2(y), w: r2(w), h: r2(w), rotation: 0, opacity: 1, across: "no", color: style.colors.accent, flip: false });
+          } else if (p.el) add({ ...p.el, y: r2(y), h: r2(Math.min(p.h, Math.max(4, r.y + r.h - y))) });
           else {
             const w = 24 * k;
             add({ id: o.makeId(), type: "shape", shape: "line", x: r2(align === "left" ? r.x : align === "right" ? r.x + r.w - w : r.x + (r.w - w) / 2), y: r2(y + p.h / 2 - 1), w: r2(w), h: 2, rotation: 0, opacity: 1, across: "no", fill: null, stroke: style.colors.accent, strokeWidth: 0.3, dashed: false, radius: 0 });
@@ -193,7 +199,7 @@ export function designPages(design: Design, count: number, index: number, cover 
   return left < (cover ? 3 : 1) || left + 1 >= count ? null : [left, left + 1];
 }
 /** Belegt die Seiten neu; ihr bisheriger Inhalt entfällt. */
-export function placeDesign(book: { pages: Page[]; print: PrintSettings; style: BookStyle }, index: number, o: Pick<DesignInput, "design" | "photos" | "texts" | "makeId" | "metrics" | "samples">): { pages: Page[]; tight: TextRole[] } {
+export function placeDesign(book: { pages: Page[]; print: PrintSettings; style: BookStyle }, index: number, o: Pick<DesignInput, "design" | "photos" | "texts" | "makeId" | "metrics" | "samples" | "icon">): { pages: Page[]; tight: TextRole[] } {
   const at = designPages(o.design, book.pages.length, index, !!book.print.cover);
   if (!at) throw new Error("Hier liegt keine Doppelseite.");
   const d = buildDesign({ ...o, print: pagePrint(book.print, index), style: book.style, side: pageSide(index) });

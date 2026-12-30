@@ -16,10 +16,10 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, in
   return out;
 }
 
-/** Fotos des Albums samt Gesichtern; ohne ids alle. Fotos außerhalb des Albums werden nicht geliefert. */
-export async function albumAssets(user: User, albumId: string, ids?: string[]): Promise<Asset[]> {
+/** Fotos des Albums samt Gesichtern; ohne ids alle. Fotos außerhalb des Albums werden nicht geliefert. Koordinaten braucht nur der Assistent. */
+export async function albumAssets(user: User, albumId: string, ids?: string[], withGps = false): Promise<Asset[]> {
   const immich = immichFor(user);
-  const { photos } = await immich.albumPhotos(albumId);
+  const { photos } = await immich.albumPhotos(albumId, withGps);
   const wanted = ids ? photos.filter((p) => ids.includes(p.id)) : photos;
   return mapLimit(wanted, 8, async (p) => {
     const key = `${user.id}|${p.id}`;

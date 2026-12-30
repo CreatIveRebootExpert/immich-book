@@ -1,5 +1,9 @@
 /** Verschlankte Immich-Daten, wie sie Browser, Layout und KI sehen. */
 export type Face = { x: number; y: number; w: number; h: number; name: string | null; person?: string };
+/** Aufnahmeort und echte UTC-Zeit. Nur für den Buch-Assistenten, gehört nie ins gespeicherte Buch. */
+export type Gps = { lat: number; lon: number; utc: string };
+/** Ort aus der Ortssuche von Immich */
+export type PlaceHit = { name: string; region: string; lat: number; lon: number };
 export type Photo = {
   id: string;
   name: string;
@@ -15,6 +19,7 @@ export type Photo = {
   tags: string[];
   duplicateId: string | null;
   camera: string | null;
+  gps?: Gps;
 };
 export type OcrLine = { text: string; score: number; points: [number, number][] };
 export type PhotoDetails = Photo & { faces: Face[]; ocr: OcrLine[]; exif: Record<string, string> };

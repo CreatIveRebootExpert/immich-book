@@ -6,7 +6,8 @@ import { avoidBlocked } from "@/lib/book/blocked";
 import { pageLabel } from "@/lib/book/cover";
 import { facingIndex, pagePrint, pageSide } from "@/lib/book/geometry";
 import { DEFAULT_PRINT, FORMATS } from "@/lib/book/presets";
-import { chosenStyle, composeBook, selectPhotos, styledBook, type DesignChoice } from "@/lib/book/setup";
+import { tripWorld, chosenStyle, composeBook, selectPhotos, styledBook, tripPages, type ChapterMode, type DesignChoice } from "@/lib/book/setup";
+import { findSpots, hasRoute, planTrip, suggestPlaces, type Trip } from "@/lib/book/trip";
 import type { Asset, Book } from "@/lib/book/types";
 import { styleFonts } from "@/lib/design/apply";
 import { STYLES } from "@/lib/design/styles";
@@ -14,7 +15,7 @@ import { api } from "@/lib/fetcher";
 import { browserMetrics, ensureFonts, setCustomFonts } from "@/lib/fonts/browser";
 import { FONTS, type CustomFont } from "@/lib/fonts/catalog";
 import type { Album } from "@/lib/immich/types";
-import { dateRange, suggestPages, type Arranged, type CoverSetup, type Variety } from "@/lib/layout/chapters";
+import { dateRange, suggestGroupPages, suggestPages, type Arranged, type CoverSetup, type Variety } from "@/lib/layout/chapters";
 import { VARIETIES } from "@/lib/layout/rhythm";
 import { outOfSeries } from "@/lib/book/series";
 import { usable, withoutDuplicates } from "@/lib/layout/solver";
@@ -25,6 +26,9 @@ import { PrintForm, printErrors } from "./PrintForm";
 import { imageUrl, MiniPage } from "./render/PageLayer";
 import { loadLooks, withSeries, type Looks } from "./series";
 import { SeriesList } from "./SeriesList";
+import { browserDetail, browserWorld } from "@/lib/geo/browser";
+import type { World } from "@/lib/geo/world";
+import { TripStep } from "./trip/TripStep";
 
 type StepId = "album" | "people" | "series" | "title" | "print" | "size" | "design" | "chapters" | "texts";
 const STEPS: { id: StepId; name: string }[] = [
@@ -41,6 +45,16 @@ const COVERS: { id: CoverSetup["design"]; name: string; hint: string }[] = [
   { id: "title-ornament", name: "Titel mit Ornament", hint: "Ohne Foto, das Leitmotiv des Stils oben und unten" },
   { id: "simple", name: "Foto mit Überschrift", hint: "Titel über einem Foto mit Rand" },
 ];
+
+const CHAPTERS: { id: ChapterMode; name: string; hint: string }[] = [
+  { id: "blank", name: "Blanko", hint: "Keine Kapitelseiten, die Fotos laufen durch." },
+  { id: "smart", name: "Intelligent", hint: "Kapitelseiten, wo eine lange Pause oder ein Ortswechsel liegt." },
+  { id: "trip", name: "Reise", hint: "Ein Kapitel je Aufenthalt. Klick auf einen Punkt für Name und Radius, auf eine Strecke für das Verkehrsmittel. Gestrichelte Strecken sind geschätzt." },
+];
+/** `places: null` heißt: noch nichts geändert, es gelten die Vorschläge. */
+type TripDraft = Omit<Trip, "places"> & { places: Trip["places"] | null };
+const NEW_TRIP: TripDraft = { places: null, modes: {}, icons: false, route: false };
+const NO_TITLES: Record<ChapterMode, Record<string, string>> = { blank: {}, smart: {}, trip: {} };
 
 const day = (s: string | null) => (s ? new Date(s).toLocaleDateString("de-DE") : "");
 
@@ -72,8 +86,10 @@ export function BookWizard({ icc, fonts, aiReady, format }: { icc: { id: string;
   const [bodyFont, setBodyFont] = useState<string | null>(null);
   const [cover, setCover] = useState<CoverSetup["design"]>("title-photo");
   const [coverPhoto, setCoverPhoto] = useState<string | null>(null);
-  const [chapters, setChapters] = useState(true);
-  const [chapterTitles, setChapterTitles] = useState<Record<string, string>>({});
+  const [chosenMode, setMode] = useState<ChapterMode>("smart");
+  const [tripDraft, setTrip] = useState<TripDraft>(NEW_TRIP);
+  /** Jeder Modus teilt anders auf, daher merkt sich jeder seine eigenen Titel. */
+  const [allTitles, setAllTitles] = useState(NO_TITLES);
   const [byClaude, setByClaude] = useState(false);
   const [wish, setWish] = useState("");
   const [allowNames, setAllowNames] = useState(false);
@@ -110,23 +126,40 @@ export function BookWizard({ icc, fonts, aiReady, format }: { icc: { id: string;
   const favorites = allowed.filter((p) => p.favorite).length;
   const selected = selectPhotos(allowed, { favoritesOnly });
   const perPage = DENSITIES.find((d) => d.id === density)!.perPage;
-  const suggest = (each: number) => suggestPages(selected, variety, each, print.pageMultiple, chapters);
+  const travelled = useMemo(() => withoutDuplicates(selectPhotos(usable(marked), { favoritesOnly })), [marked, favoritesOnly]);
+  const hasPlaces = travelled.some((p) => p.gps);
+  const mode = chosenMode === "trip" && !hasPlaces ? "smart" : chosenMode;
+  // undefined: noch nicht geladen; null: nicht ladbar, dann fehlen nur Karte und Meer.
+  const [world, setWorld] = useState<World | null>();
+  useEffect(() => {
+    if (mode !== "trip" || world) return;
+    let live = true;
+    browserWorld().then((w) => { if (live) setWorld(w); }, () => { if (live) setWorld(null); });
+    return () => { live = false; };
+  }, [mode, world]);
+  const trip = useMemo((): Trip | null => (mode === "trip" ? { ...tripDraft, places: tripDraft.places ?? suggestPlaces(findSpots(travelled)) } : null), [mode, tripDraft, travelled]);
+  const plan = useMemo(() => trip && planTrip(travelled, trip, world), [trip, travelled, world]);
+  const chapterTitles = allTitles[mode];
+  const setTitleOf = (id: string, text: string) => setAllTitles({ ...allTitles, [mode]: { ...chapterTitles, [id]: text } });
+  const suggest = (each: number) => (plan && trip ? suggestGroupPages(plan.visits, hasRoute(trip, plan), variety, each, print.pageMultiple) : suggestPages(selected, variety, each, print.pageMultiple, mode === "smart"));
   const pages = ownPages ?? (selected.length ? suggest(perPage) : 24);
   const badCount = pages % print.pageMultiple !== 0 || pages < 2 || pages > 300;
+  const needed = plan && trip ? tripPages(plan, trip, print) : 0;
+  const tooFew = pages < needed;
   const printOk = Object.keys(printErrors(print)).length === 0;
   const dates = dateRange([...selected].sort((a, b) => a.takenAt.localeCompare(b.takenAt)));
-  const design: DesignChoice = { style: styleId, titleFont, bodyFont, setup: { favoritesOnly, chapters, variety, chapterTitles, cover: { design: cover, photo: coverPhoto, overline: overline ?? dates, subtitle } } };
+  const design: DesignChoice = { style: styleId, titleFont, bodyFont, setup: { favoritesOnly, chapters: mode, ...(trip ? { trip } : {}), variety, chapterTitles, cover: { design: cover, photo: coverPhoto, overline: overline ?? dates, subtitle } } };
   const name = title.trim() || album?.name || "";
 
-  const valid: Record<StepId, boolean> = { album: !!album && !!photos?.length, people: selected.length > 0, series: ready, title: !!name, print: printOk, size: !badCount, design: true, chapters: true, texts: true };
+  const valid: Record<StepId, boolean> = { album: !!album && !!photos?.length, people: selected.length > 0, series: ready, title: !!name, print: printOk, size: !badCount, design: true, chapters: !tooFew, texts: true };
   const steps = STEPS.filter((s) => s.id !== "texts" || aiReady);
   const reachable = (i: number) => steps.slice(0, i).every((s) => valid[s.id]);
   const current = steps[step].id;
   const showPreview = current === "design" || current === "chapters" || current === "texts";
-  const hasChapters = chapters && !!preview?.chapters.length;
+  const hasChapters = mode !== "blank" && !!preview?.chapters.length;
 
   // Die Vorschau baut dasselbe Buch wie der Server, mit denselben Schriftmaßen.
-  const wanted = showPreview && photos && ready && printOk && !badCount ? JSON.stringify({ design, print, pages, name }) : "";
+  const wanted = showPreview && photos && ready && printOk && !badCount && !tooFew && (mode !== "trip" || world !== undefined) ? JSON.stringify({ design, print, pages, name }) : "";
   useEffect(() => {
     if (!wanted) return;
     let live = true;
@@ -137,10 +170,13 @@ export function BookWizard({ icc, fonts, aiReady, format }: { icc: { id: string;
       if (!live) return;
       let n = 0;
       const makeId = () => `v${n++}`;
-      setPreview(composeBook({ book: styledBook(w.print, w.pages, style, makeId), photos: marked, title: w.name, setup: w.design.setup, metrics: browserMetrics, makeId }));
+      // Ohne die feine Landschaft bleibt die grobe.
+      const near = world && w.design.setup.trip ? await tripWorld(marked, w.design.setup, async () => world, browserDetail).catch(() => world) : world;
+      if (!live) return;
+      setPreview(composeBook({ book: styledBook(w.print, w.pages, style, makeId), photos: marked, title: w.name, setup: w.design.setup, world: near, metrics: browserMetrics, makeId }));
     }, 200);
     return () => { live = false; clearTimeout(timer); };
-  }, [wanted, marked]);
+  }, [wanted, marked, world]);
 
   async function create(empty = false) {
     setBusy(true);
@@ -191,7 +227,7 @@ export function BookWizard({ icc, fonts, aiReady, format }: { icc: { id: string;
                 {shown.map((a, i) => (
                   <li key={a.id}>
                     <button className={`w-full cursor-pointer overflow-hidden rounded-lg border text-left ${album?.id === a.id ? "border-accent ring-2 ring-accent" : "border-line"}`} aria-pressed={album?.id === a.id}
-                      onClick={() => { setAlbum(a); if (!title || title === album?.name) setTitle(a.name); setCoverPhoto(null); setChapterTitles({}); setOverline(null); setOwnPages(null); setPreview(null); setBlocked([]); setPicks({}); setProgress(0); setError(""); }}>
+                      onClick={() => { setAlbum(a); if (!title || title === album?.name) setTitle(a.name); setCoverPhoto(null); setAllTitles(NO_TITLES); setTrip(NEW_TRIP); setMode(chosenMode === "trip" ? "smart" : chosenMode); setOverline(null); setOwnPages(null); setPreview(null); setBlocked([]); setPicks({}); setProgress(0); setError(""); }}>
                       <span className="relative block aspect-[4/3] bg-paper">{a.coverId && <Image src={imageUrl(a.coverId, "thumb")} alt="" fill unoptimized sizes="12rem" loading={i < 4 ? "eager" : "lazy"} className="object-cover" />}</span>
                       <span className="block p-2"><b className="block truncate">{a.name}</b><span className="text-muted">{a.count} Medien {day(a.start)}</span></span>
                     </button>
@@ -298,14 +334,26 @@ export function BookWizard({ icc, fonts, aiReady, format }: { icc: { id: string;
 
           {current === "chapters" && (
             <div className="space-y-3">
-              <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-accent" checked={chapters} onChange={(e) => setChapters(e.target.checked)} /><span>Kapitelseiten, wo eine lange Pause oder ein Ortswechsel liegt</span></label>
-              {chapters && preview && !preview.chapters.length && <p className="text-muted">Keine Kapitel: Die Fotos hängen zeitlich zusammen oder das Buch hat dafür zu wenige Seiten.</p>}
-              {chapters && !!preview?.chapters.length && (
+              <fieldset className="segments">
+                <legend className="sr-only">Kapitel</legend>
+                {CHAPTERS.map((c) => <label key={c.id}><input type="radio" name="chapters" checked={mode === c.id} disabled={c.id === "trip" && !hasPlaces} onChange={() => setMode(c.id)} />{c.name}</label>)}
+              </fieldset>
+              <p className="text-muted">{CHAPTERS.find((c) => c.id === mode)!.hint}{!hasPlaces && " „Reise“ geht hier nicht: Kein Foto der Auswahl hat einen Aufnahmeort."}</p>
+              {tooFew && (
+                <div role="alert" className="flex flex-wrap items-center gap-2 text-danger">
+                  {needed > 300
+                    ? <p>Das sind zu viele Kapitel für ein Buch. Bitte größere Radien wählen, damit Orte zusammenfallen.</p>
+                    : <><p>Dafür braucht es mindestens {needed} Seiten, gewählt sind {pages}.</p><button type="button" className="btn" onClick={() => setOwnPages(needed)}>{needed} Seiten nehmen</button></>}
+                </div>
+              )}
+              {plan && trip && <TripStep plan={plan} trip={trip} onChange={setTrip} titles={chapterTitles} onTitle={setTitleOf} pageOf={(id) => { const c = tooFew ? null : preview?.chapters.find((x) => x.id === id); return c ? pageLabel(print, c.page) : null; }} />}
+              {mode === "smart" && preview && !preview.chapters.length && <p className="text-muted">Keine Kapitel: Die Fotos hängen zeitlich zusammen oder das Buch hat dafür zu wenige Seiten.</p>}
+              {mode === "smart" && !!preview?.chapters.length && (
                 <ul className="space-y-2">
                   {preview.chapters.map((c, i) => (
                     <li key={c.id}>
                       <label className="block"><span className="label">{i + 1}. {c.overline} · {c.assets.length} Fotos · {pageLabel(print, c.page)}</span>
-                        <input className="field" maxLength={60} aria-label={`Titel von Kapitel ${i + 1}`} value={chapterTitles[c.id] ?? c.title} placeholder={c.title} onChange={(e) => setChapterTitles({ ...chapterTitles, [c.id]: e.target.value })} />
+                        <input className="field" maxLength={60} aria-label={`Titel von Kapitel ${i + 1}`} value={chapterTitles[c.id] ?? c.title} placeholder={c.title} onChange={(e) => setTitleOf(c.id, e.target.value)} />
                       </label>
                     </li>
                   ))}
@@ -324,7 +372,7 @@ export function BookWizard({ icc, fonts, aiReady, format }: { icc: { id: string;
               {!hasChapters && <p className="text-muted">Ohne Kapitelseiten gibt es nichts zu schreiben.</p>}
               {byClaude && hasChapters && (
                 <div className="space-y-2 rounded-md border border-line p-3">
-                  <p>An Anthropic gehen Buchtitel, Anlass und je Kapitel Zeitraum, Orte, Fotozahl, einige Beschreibungen und Schlagworte, nie Fotos. Anthropic speichert Anfragen an dieses Modell 30 Tage.</p>
+                  <p>An Anthropic gehen Buchtitel, Anlass und je Kapitel Zeitraum, Orte, Fotozahl, einige Beschreibungen und Schlagworte, nie Fotos.{mode === "trip" && " Dazu die Namen der Sammelspots, aber keine Koordinaten und keine Verkehrsmittel."} Anthropic speichert Anfragen an dieses Modell 30 Tage.</p>
                   <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-accent" checked={allowNames} onChange={(e) => setAllowNames(e.target.checked)} /><span>Personennamen mitsenden. Die Freigabe gilt für dieses Buch, auch für Agenten.</span></label>
                   <p className="text-muted">Die Kosten siehst du nach dem Anlegen, bevor etwas gesendet wird.</p>
                 </div>
@@ -333,7 +381,7 @@ export function BookWizard({ icc, fonts, aiReady, format }: { icc: { id: string;
           )}
         </section>
 
-        {showPreview && <Preview result={preview} print={print} series={selectPhotos(marked, { favoritesOnly }).filter(outOfSeries).length} />}
+        {showPreview && <Preview result={tooFew ? null : preview} waiting={tooFew ? "Die Vorschau folgt, sobald die Seitenzahl reicht." : "Vorschau wird gebaut …"} print={print} series={selectPhotos(marked, { favoritesOnly }).filter(outOfSeries).length} />}
       </div>
 
       {error && <p role="alert" className="text-danger">{error}</p>}
@@ -349,14 +397,14 @@ export function BookWizard({ icc, fonts, aiReady, format }: { icc: { id: string;
 }
 
 /** Titelseite, erste Kapitelseite und erste Fotoseite, gezeichnet wie im Editor und im Druck */
-function Preview({ result, print, series }: { result: (Arranged & { book: Book }) | null; print: typeof DEFAULT_PRINT; series: number }) {
-  if (!result) return <aside className="card p-5 text-muted" role="status">Vorschau wird gebaut …</aside>;
-  const { book, chapters, omitted, tight } = result;
+function Preview({ result, waiting, print, series }: { result: (Arranged & { book: Book }) | null; waiting: string; print: typeof DEFAULT_PRINT; series: number }) {
+  if (!result) return <aside className="card p-5 text-muted" role="status">{waiting}</aside>;
+  const { book, chapters, intro, omitted, tight } = result;
   const chapterPages = new Set(chapters.map((c) => c.page));
   const first = chapters[0]?.page ?? 0;
   // Ein paar Fotoseiten hintereinander zeigen den Wechsel der Seitenarten.
   const content = book.pages.map((_, i) => i).filter((i) => i > first && !chapterPages.has(i) && book.pages[i].elements.some((e) => e.type === "photo")).slice(0, 4);
-  const sample = [{ index: 0, label: "Titelseite" }, ...(chapters[0] ? [{ index: chapters[0].page, label: "Kapitelseite" }] : []), ...content.map((index) => ({ index, label: pageLabel(print, index) }))];
+  const sample = [{ index: 0, label: "Titelseite" }, ...(intro !== null ? [{ index: intro, label: "Reiseroute" }] : []), ...(chapters[0] ? [{ index: chapters[0].page, label: "Kapitelseite" }] : []), ...content.map((index) => ({ index, label: pageLabel(print, index) }))];
   return (
     <aside className="card space-y-3 p-4" data-testid="preview">
       <h2 className="font-semibold">Vorschau</h2>

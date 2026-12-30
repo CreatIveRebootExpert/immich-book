@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { STYLES } from "../design/styles";
+import type { Gps } from "../immich/types";
 
 /** Alle Längen in Millimetern, Ursprung ist die linke obere Ecke der beschnittenen Seite. */
 const mm = z.number().finite().min(-2000).max(2000);
@@ -177,7 +178,8 @@ export const assetSchema = z.object({
   /** Serie ähnlicher Aufnahmen, siehe series.ts */
   series: z.object({ id: z.string(), keep: z.boolean(), auto: z.boolean() }).optional(),
 });
-export type Asset = z.infer<typeof assetSchema>;
+/** `gps` ist flüchtig: Es fehlt im Schema, und `composeBook` entfernt es. */
+export type Asset = z.infer<typeof assetSchema> & { gps?: Gps };
 
 export const bookSchema = z.object({
   version: z.literal(1),

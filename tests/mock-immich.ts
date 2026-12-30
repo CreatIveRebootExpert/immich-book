@@ -21,6 +21,9 @@ const HDR = { heic: readFileSync(path.join(import.meta.dirname, "fixtures/hdr-pq
 const USERS = (["admin", "second"] as const).map((who, i) => ({ who, id: uuid(5, i), key: `mock-key-${who}`, session: `mock-session-${who}`, ...(JSON.parse(readFileSync(path.join(import.meta.dirname, "check-accounts.json"), "utf8"))[who] as { name: string; admin: boolean }) }));
 const RIGHTS = ["user.read", "album.read", "asset.read", "asset.view", "asset.download", "face.read", "person.read"];
 const PLACES = [["Husum", "Deutschland"], ["Skagen", "Dänemark"], [null, null]];
+/** Je Ort zwei Fotospots im Abstand von gut einem Kilometer; am dritten Ort fehlt der Empfang. */
+const COORDS = [[54.477, 9.051], [57.72, 10.58], null];
+const TOWNS = [{ name: "Husum", latitude: 54.476, longitude: 9.051, admin1name: "Schleswig-Holstein" }, { name: "Husum", latitude: 52.56, longitude: 9.25, admin1name: "Niedersachsen" }, { name: "Skagen", latitude: 57.721, longitude: 10.584, admin1name: "Nordjylland" }];
 type P = ReturnType<typeof photo>;
 function photo(album: number, i: number) {
   const portrait = i % 4 === 1;
@@ -63,13 +66,14 @@ function image(p: P, kind: string) {
 }
 function asset(p: P) {
   const [city, country] = PLACES[Math.floor(p.i / 9) % 3];
+  const coords = COORDS[Math.floor(p.i / 9) % 3];
   const taken = new Date(Date.UTC(2026, 5, 3 + Math.floor(p.i / 9), 8 + (p.i % 9), (p.i * 7) % 60)).toISOString();
   return {
     id: p.id, type: p.video ? "VIDEO" : "IMAGE", originalFileName: `IMG_${String(p.i + 1).padStart(4, "0")}.${p.video ? "MOV" : p.heic ? "HEIC" : "JPG"}`,
-    originalMimeType: p.video ? "video/quicktime" : p.heic ? "image/heic" : "image/jpeg", width: p.w, height: p.h, localDateTime: taken, isFavorite: p.i % 10 === 2, isEdited: false,
+    originalMimeType: p.video ? "video/quicktime" : p.heic ? "image/heic" : "image/jpeg", width: p.w, height: p.h, localDateTime: taken, fileCreatedAt: taken, isFavorite: p.i % 10 === 2, isEdited: false,
     duplicateId: p.i % 16 === 8 || p.i % 16 === 9 ? uuid(7, Math.floor(p.i / 16)) : null,
     people: Array.from({ length: p.faces }, (_, k) => ({ name: PEOPLE[(p.i + k) % 3], isHidden: false })), tags: p.sign ? [{ name: "Hafen", value: "Reise/Hafen" }] : [],
-    exifInfo: { exifImageWidth: p.turned ? p.h : p.w, exifImageHeight: p.turned ? p.w : p.h, orientation: p.turned ? "6" : "1", city, country, description: p.i % 12 === 5 ? "Abends am Wasser" : "", rating: null, make: "Beispiel", model: "Kamera X", lensModel: "35 mm", fNumber: 2.8, exposureTime: "1/250", iso: 200, focalLength: 35 },
+    exifInfo: { exifImageWidth: p.turned ? p.h : p.w, exifImageHeight: p.turned ? p.w : p.h, orientation: p.turned ? "6" : "1", city, country, description: p.i % 12 === 5 ? "Abends am Wasser" : "", rating: null, make: "Beispiel", model: "Kamera X", lensModel: "35 mm", fNumber: 2.8, exposureTime: "1/250", iso: 200, focalLength: 35, latitude: coords ? coords[0] + (p.i % 9 > 5 ? 0.012 : 0) : null, longitude: coords ? coords[1] : null },
   };
 }
 
@@ -83,6 +87,9 @@ createServer(async (req, res) => {
   const key = req.headers["x-api-key"];
   if (path === "/server/version") return json(V4 ? { major: 4, minor: 0, patch: 1 } : { major: 3, minor: 2, patch: 2 });
   if (path === "/server/features") return json({ smartSearch: ML, facialRecognition: ML, ocr: ML, oauth: true });
+  // Leerer Kartenstil, damit Tests nichts aus dem Netz laden. Den Stil holt der Browser selbst, daher CORS.
+  if (path === "/map-style.json") { res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" }); return res.end(JSON.stringify({ version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#dce9ee" } }] })); }
+  if (path === "/server/config") return json({ mapLightStyleUrl: process.env.MOCK_MAP_STYLE || `http://127.0.0.1:${PORT}/map-style.json` });
   // Anmeldung: Immich reicht zum Anbieter weiter, den hier /idp nachstellt, und prüft dessen Rückgabe samt PKCE.
   if (path === "/oauth/authorize") return json({ url: `http://127.0.0.1:${PORT}/idp?${new URLSearchParams({ redirect_uri: body.redirectUri, state: body.state, code_challenge: body.codeChallenge })}` }, 201);
   if (path === "/idp") {
@@ -107,6 +114,7 @@ createServer(async (req, res) => {
   if (path === "/api-keys/me") return json({ permissions: RIGHTS });
   if (path === "/users/me") return json({ id: user.id, name: user.name });
   if (path === "/people") return json({ people: PEOPLE.map((name) => ({ name, isHidden: false })), hidden: 0, total: PEOPLE.length, hasNextPage: false });
+  if (path === "/search/places") return json(TOWNS.filter((t) => t.name.toLowerCase().includes(url.searchParams.get("name")!.toLowerCase())));
   if (path === "/albums") return json(ALBUMS.map((a) => ({ id: a.id, albumName: a.name, description: "", assetCount: a.count + a.videos, albumThumbnailAssetId: byAlbum.get(a.id)![0].id, startDate: "2026-06-03T08:00:00Z", endDate: "2026-06-08T08:00:00Z", shared: false })));
   if (path === "/search/metadata" || path === "/search/smart") {
     let list = byAlbum.get(body.filter?.albumIds?.any?.[0]) ?? [];

@@ -1,7 +1,7 @@
 import "server-only";
 import { HttpError } from "../api";
 import { env } from "../env";
-import type { Album, Face, Features, OcrLine, Photo, PhotoDetails } from "./types";
+import type { Album, Face, Features, Gps, OcrLine, Photo, PhotoDetails, PlaceHit } from "./types";
 
 export const REQUIRED_PERMISSIONS = [
   "user.read", "album.read", "asset.read", "asset.view", "asset.download", "face.read", "person.read",
@@ -9,12 +9,13 @@ export const REQUIRED_PERMISSIONS = [
 
 type Raw = {
   id: string; type: string; originalFileName: string; originalMimeType?: string;
-  width: number | null; height: number | null; localDateTime: string; isFavorite: boolean; isEdited?: boolean;
+  width: number | null; height: number | null; localDateTime: string; fileCreatedAt?: string; isFavorite: boolean; isEdited?: boolean;
   duplicateId?: string | null; people?: { name: string | null; isHidden: boolean }[]; tags?: { value?: string; name: string }[];
   exifInfo?: {
     exifImageWidth?: number | null; exifImageHeight?: number | null; orientation?: string | null; city?: string | null;
     state?: string | null; country?: string | null; description?: string | null; rating?: number | null; make?: string | null;
     model?: string | null; lensModel?: string | null; fNumber?: number | null; exposureTime?: string | null; iso?: number | null; focalLength?: number | null;
+    latitude?: number | null; longitude?: number | null;
   };
 };
 export type Login = { token: string; id: string; name: string; admin: boolean };
@@ -39,6 +40,13 @@ export function toPhoto(a: Raw): Photo {
     duplicateId: a.duplicateId ?? null,
     camera: [e.make, e.model].filter(Boolean).join(" ") || null,
   };
+}
+
+/** 0/0 schreiben manche Kameras ohne Empfang, das ist kein Aufnahmeort. */
+export function toGps(a: Raw): Gps | undefined {
+  const { latitude: lat, longitude: lon } = a.exifInfo ?? {};
+  if (typeof lat !== "number" || typeof lon !== "number" || Math.abs(lat) > 90 || Math.abs(lon) > 180 || (!lat && !lon)) return undefined;
+  return { lat, lon, utc: a.fileCreatedAt ?? a.localDateTime };
 }
 
 type RawFace = { boundingBoxX1: number; boundingBoxX2: number; boundingBoxY1: number; boundingBoxY2: number; imageWidth: number; imageHeight: number; person: { id?: string; name: string | null } | null };
@@ -145,8 +153,8 @@ export class ImmichClient {
       .sort((a, b) => (b.end ?? "").localeCompare(a.end ?? ""));
   }
 
-  /** Alle Fotos eines Albums in zeitlicher Folge. Videos werden gezählt, aber ausgelassen. */
-  async albumPhotos(albumId: string): Promise<{ photos: Photo[]; skipped: number }> {
+  /** Alle Fotos eines Albums in zeitlicher Folge. Videos werden gezählt, aber ausgelassen. Koordinaten nur auf Wunsch, siehe `Gps`. */
+  async albumPhotos(albumId: string, withGps = false): Promise<{ photos: Photo[]; skipped: number }> {
     const found = new Map<string, Raw>();
     let cursor: string | null | undefined;
     do {
@@ -159,7 +167,7 @@ export class ImmichClient {
       cursor = next;
     } while (cursor);
     const all = [...found.values()];
-    const photos = all.filter((a) => a.type === "IMAGE").map(toPhoto).sort((a, b) => a.takenAt.localeCompare(b.takenAt) || a.name.localeCompare(b.name));
+    const photos = all.filter((a) => a.type === "IMAGE").map((a): Photo => { const gps = withGps && toGps(a); return gps ? { ...toPhoto(a), gps } : toPhoto(a); }).sort((a, b) => a.takenAt.localeCompare(b.takenAt) || a.name.localeCompare(b.name));
     return { photos, skipped: all.length - photos.length };
   }
 
@@ -174,6 +182,18 @@ export class ImmichClient {
       throw e;
     });
     return page.assets.items.map(toPhoto);
+  }
+
+  /** Ortssuche in der Ortsliste von Immich */
+  async searchPlaces(name: string): Promise<PlaceHit[]> {
+    const list = await this.json<{ name: string; latitude: number; longitude: number; admin1name?: string; admin2name?: string }[]>(`/search/places?name=${encodeURIComponent(name)}`);
+    return list.map((p) => ({ name: p.name, region: p.admin1name ?? p.admin2name ?? "", lat: p.latitude, lon: p.longitude }));
+  }
+
+  /** Adresse des Kartenstils, den Immich selbst nutzt; der Browser lädt ihn und die Kacheln direkt beim Anbieter. */
+  async mapStyle(): Promise<string | null> {
+    const { mapLightStyleUrl: url } = await this.json<{ mapLightStyleUrl?: string }>("/server/config");
+    return url && /^https?:\/\//i.test(url) && URL.canParse(url) ? url : null;
   }
 
   /** Namen aller in Immich benannten Personen, auch der ausgeblendeten */

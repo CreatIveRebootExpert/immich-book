@@ -4,6 +4,7 @@ import { captionText } from "../book/parts";
 import type { Background, BookStyle, Element, Page, TextElement, TextRole } from "../book/types";
 import { FALLBACK, layoutText, type GetMetrics } from "../render/text";
 import { legible, luminance } from "./color";
+import { landColors, LANDS } from "./landscape";
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -39,7 +40,8 @@ export function fitText(el: TextElement, metrics: GetMetrics): TextElement {
  */
 export function restyle(pages: Page[], from: BookStyle, to: BookStyle, metrics: GetMetrics): Page[] {
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  const color = (c: string) => { const k = PALETTE.find((x) => same(from.colors[x], c)); return k ? to.colors[k] : c; };
+  const lands = landColors(from);
+  const color = (c: string) => { const k = PALETTE.find((x) => same(from.colors[x], c)); if (k) return to.colors[k]; const l = LANDS.find((x) => same(lands[x], c)); return l ? landColors(to)[l] : c; };
   // Weiße Schrift auf einem Foto soll weiß bleiben, auch wenn das Papier weiß war.
   const ink = (c: string) => (same(c, from.colors.paper) ? c : color(c));
   const text = (el: TextElement): TextElement => {

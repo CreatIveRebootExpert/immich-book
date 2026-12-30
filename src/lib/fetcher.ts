@@ -19,7 +19,8 @@ export async function api<T>(url: string, init?: { method?: string; body?: unkno
     if (e instanceof DOMException && e.name === "AbortError") throw e;
     throw new ApiError(0, "Der Fotobuch-Server ist nicht erreichbar.");
   }
-  const data = await res.json().catch(() => ({}));
+  // Ein Abbruch kann auch erst beim Lesen der Antwort kommen; er darf nicht als leere Antwort durchgehen.
+  const data = await res.json().catch((e) => { if (init?.signal?.aborted) throw e; return {}; });
   if (!res.ok) throw new ApiError(res.status, data.error ?? `Fehler ${res.status}`, data.code, data.details);
   return data as T;
 }

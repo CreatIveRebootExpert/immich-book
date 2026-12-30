@@ -5,12 +5,13 @@ import { HttpError, route } from "@/lib/api";
 import { newBook } from "@/lib/book/presets";
 import { printSchema } from "@/lib/book/schema";
 import { seriesSettingsSchema, type SeriesSettings } from "@/lib/book/series";
-import { chosenStyle, composeBook, designChoiceSchema, selectPhotos, styledBook, type DesignChoice } from "@/lib/book/setup";
+import { tripWorld, chosenStyle, composeBook, designChoiceSchema, selectPhotos, styledBook, TooFewPages, type DesignChoice } from "@/lib/book/setup";
 import type { PrintSettings } from "@/lib/book/types";
 import { db } from "@/lib/db";
 import { styleFonts } from "@/lib/design/apply";
 import { resolveFace } from "@/lib/fonts/catalog";
 import { loadFonts } from "@/lib/fonts/server";
+import { serverDetail, serverWorld } from "@/lib/geo/server";
 import { albumAssets } from "@/lib/immich/assets";
 import { usable } from "@/lib/layout/solver";
 import { annotate } from "@/lib/selection";
@@ -33,11 +34,16 @@ async function arranged(user: User, albumId: string, title: string, pageCount: n
   for (const family of [design.titleFont, design.bodyFont])
     if (family && !resolveFace(family, false, false) && !(await db.font.count({ where: { ownerId: user.id, family } })))
       throw new HttpError(422, `Die Schrift „${family}“ gibt es nicht.`);
-  const photos = await annotate(user, await albumAssets(user, albumId), blocked, series);
+  const photos = await annotate(user, await albumAssets(user, albumId, undefined, !!design.setup.trip), blocked, series);
   if (!usable(selectPhotos(photos, design.setup)).length) throw new HttpError(422, design.setup.favoritesOnly ? "Im Album ist kein passendes Foto als Favorit markiert." : "Im Album sind keine passenden Fotos.");
   const style = chosenStyle(design, print);
   const { metrics } = await loadFonts(user.id, styleFonts(style));
-  return composeBook({ book: styledBook(print, pageCount, style, makeId), photos, title, setup: design.setup, metrics, makeId }).book;
+  const world = design.setup.chapters === "trip" ? await tripWorld(photos, design.setup, serverWorld, serverDetail) : null;
+  try {
+    return composeBook({ book: styledBook(print, pageCount, style, makeId), photos, title, setup: design.setup, world, metrics, makeId }).book;
+  } catch (e) {
+    throw e instanceof TooFewPages ? new HttpError(422, e.message) : e;
+  }
 }
 
 export const POST = route(async (req, user) => {

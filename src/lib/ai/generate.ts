@@ -2,7 +2,8 @@ import "server-only";
 import { nanoid } from "nanoid";
 import sharp from "sharp";
 import type { Project, User } from "@prisma/client";
-import { composeBook } from "../book/setup";
+import { serverDetail, serverWorld } from "../geo/server";
+import { tripWorld, composeBook, fixedTitles, TooFewPages } from "../book/setup";
 import type { Asset, Book, Page } from "../book/types";
 import { styleFonts } from "../design/apply";
 import { loadFonts, usedFonts } from "../fonts/server";
@@ -32,20 +33,24 @@ type Prepared = { jobs: Job[]; privacy: Privacy; title: string; people: string[]
 export async function prepare(user: User, project: Project, book: Book, req: AiRequest): Promise<Prepared> {
   const privacy: Privacy = { names: project.aiAllowNames, images: project.aiAllowImages };
   if (!project.albumId) throw new AiError("Dem Buch ist kein Album zugeordnet.");
-  const album = await annotate(user, await albumAssets(user, project.albumId), blockedPeople(project), seriesSettings(project));
-  for (const a of album) book.assets[a.id] = a;
+  const album = await annotate(user, await albumAssets(user, project.albumId, undefined, !!req.setup?.trip), blockedPeople(project), seriesSettings(project));
+  // Koordinaten bleiben außerhalb des Buchs.
+  for (const { gps, ...a } of album) { void gps; book.assets[a.id] = a; }
   const allowed = usable(album);
   const people = privacy.names ? [] : await knownPeople(user, book.assets);
   const common = { book, title: project.title, people, privacy, wish: req.wish };
   if (req.mode === "chapters") {
     const { setup } = req;
+    const world = setup?.chapters === "trip" ? await tripWorld(album, setup, serverWorld, serverDetail) : null;
     const arrange = (texts?: ChapterTexts, metrics?: GetMetrics) => {
       const shared = { title: project.title, makeId: () => nanoid(10), texts, metrics };
-      return setup ? composeBook({ ...shared, book, photos: album, setup }) : arrangeBook({ ...shared, pages: book.pages, photos: album, print: book.print, style: book.style, variety: req.variety });
+      return setup ? composeBook({ ...shared, book, photos: album, setup, world }) : arrangeBook({ ...shared, pages: book.pages, photos: album, print: book.print, style: book.style, variety: req.variety });
     };
-    const list = arrange().chapters;
+    let list: Arranged["chapters"];
+    try { list = arrange().chapters; } catch (e) { throw e instanceof TooFewPages ? new AiError(e.message) : e; }
     if (!list.length) throw new AiError("Hier gibt es keine Kapitel: Die Fotos hängen zeitlich zusammen oder das Buch hat dafür zu wenige Seiten. Wähle „Ganzes Buch“.");
-    const chapters = list.map((c, i) => describeChapter(c.assets, `k${i + 1}`, privacy, people, setup?.chapterTitles[c.id]));
+    const fixed = setup ? fixedTitles(album, setup) : {};
+    const chapters = list.map((c, i) => describeChapter(c.assets, `k${i + 1}`, privacy, people, fixed[c.id]));
     // Die sparsame Variante sendet nie Bilder, auch wenn sie freigegeben sind.
     return { privacy: { ...privacy, images: false }, people, title: project.title, jobs: [{ system: CHAPTERS_SYSTEM, prompt: () => chaptersPrompt({ ...common, chapters }), photos: list.flatMap((c) => c.assets), pages: list.length, chapters: { list, arrange } }] };
   }

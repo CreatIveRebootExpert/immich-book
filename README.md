@@ -50,7 +50,17 @@ Zwischen Raum und Liste wechselst du im Raum mit dem Karteikasten, in der Liste 
 
 Ein Assistent fragt nacheinander Album, gesperrte Personen, Serien, Titel, Druckformat, Umfang, Gestaltung (Buchstil, Schriften, Titelseite) und Kapitel ab und zeigt dabei eine Vorschau. Danach ist das Buch fertig angeordnet. „Leeres Buch anlegen“ überspringt die Anordnung.
 
-Ein Kapitel beginnt nach einer Pause von mindestens 6 Stunden, oder nach einem Ortswechsel mit mindestens 1 Stunde Pause. Es hat mindestens 5 Fotos, und je Kapitel sind 4 Seiten nötig. Jedes beginnt mit einer Kapitelseite mit Datum und Ort. Dieselbe Anordnung steht im Editor unter „Anordnen“ und im MCP-Werkzeug `auto_layout`.
+Im Schritt „Kapitel“ gibt es drei Modi:
+
+- **Blanko:** keine Kapitelseiten.
+- **Intelligent** (voreingestellt): Die App erkennt Kapitel an Pausen und Ortswechseln.
+- **Reise:** Eine Karte zeigt die Fotospots, und jeder Aufenthalt wird ein Kapitel. Kehrst du an einen Ort zurück, ist das ein neues Kapitel. Dafür braucht mindestens ein Foto einen Aufnahmeort.
+
+Bei „Reise“ sind nahe Spots schon zu Sammelspots zusammengefasst. Ein Klick auf einen Punkt ändert Name (mit Vorschlägen aus der Ortssuche von Immich) und Radius, ein Klick auf eine Strecke das Verkehrsmittel. Über „Verknüpfen“ nimmst du einzelne Punkte oder ganze Sammelspots dazu, ohne den Radius zu vergrößern. Gestrichelte Strecken hat die App aus Entfernung und Zeit geschätzt. Liegen zwei Orte auf getrennten Landmassen ohne Brücke oder Tunnel, kommen nur Schiff und Flugzeug infrage; das Tempo entscheidet. Fähren zwischen Orten, die auch über Land verbunden sind, erkennt sie nicht. Motorrad, Bus und Seilbahn wählst du immer selbst. Auf Wunsch stehen das Verkehrsmittel der Anreise auf der Kapitelseite und die Route auf einer eigenen Seite, vor einer Karte in den Farben des Buchstils, die nur deine Sammelspots benennt. Die Reise gilt nur beim Anlegen; „Anordnen“ im Editor teilt wie „Intelligent“ auf.
+
+Den Kartenstil gibt Immich vor. Dein Browser lädt ihn und die Kartenkacheln direkt beim Anbieter, ohne eigene Einstellung `tiles.immich.cloud`. Der Anbieter sieht deine IP-Adresse und den gezeigten Kartenausschnitt, aber keine Fotos. Das geschieht nur im Modus „Reise“.
+
+Im Modus „Intelligent“ beginnt ein Kapitel nach einer Pause von mindestens 6 Stunden, oder nach einem Ortswechsel mit mindestens 1 Stunde Pause. Es hat mindestens 5 Fotos, und je Kapitel sind 4 Seiten nötig. Jedes beginnt mit einer Kapitelseite mit Datum und Ort. Dieselbe Anordnung steht im Editor unter „Anordnen“ und im MCP-Werkzeug `auto_layout`.
 
 ## Abwechslung beim Anordnen
 
@@ -121,7 +131,7 @@ Standardmäßig aus. Jeder Nutzer kann sie in den Einstellungen mit einem eigene
 
 „Anordnen“ bietet dann vier Umfänge: sparsam, ganzes Buch, eine Seite, nur Texte. Vorher siehst du die geschätzten Kosten, danach einen Vorschlag zum Übernehmen oder Verwerfen.
 
-- **Sparsam** (vorausgewählt, auch als letzter Schritt im Assistenten): Die App ordnet selbst an, Claude schreibt nur Titel und Text je Kapitel. Gesendet werden Buchtitel, Anlass und je Kapitel Zeitraum, Orte, Fotozahl, bis zu drei Beschreibungen, Schlagworte und freigegebene Namen, nie Fotos.
+- **Sparsam** (vorausgewählt, auch als letzter Schritt im Assistenten): Die App ordnet selbst an, Claude schreibt nur Titel und Text je Kapitel. Gesendet werden Buchtitel, Anlass und je Kapitel Zeitraum, Orte, Fotozahl, bis zu drei Beschreibungen, Schlagworte und freigegebene Namen, nie Fotos. Im Modus „Reise“ kommen die Namen der Sammelspots dazu, aber keine Koordinaten und keine Verkehrsmittel.
 - **Ganzes Buch, Seite, nur Texte:** Claude bekommt Angaben zu jedem Foto. Titel, Texte, Zeiten, Orte und Beschreibungen gehen immer mit, Fotos nur, wenn du sie für das Buch freigibst.
 
 Personennamen werden in allen Fällen nur gesendet, wenn du sie für das Buch freigibst. Entfernt werden nur Namen, die Immich als Person kennt. Anthropic speichert Anfragen an das verwendete Modell 30 Tage.
@@ -157,6 +167,8 @@ npm run test:docker  # Gesamtablauf im Container
 ## Lizenz
 
 Copyright (C) 2026 CreatIveRebootExpert. Der Code steht unter der [GNU AGPL, Version 3](LICENSE) (`AGPL-3.0-only`). Wer eine veränderte Fassung weitergibt oder anderen über das Netz anbietet, muss deren Quellcode zugänglich machen.
+
+Die Karte der Routenseite (`public/geo/welt.json`) stammt aus [Natural Earth](https://www.naturalearthdata.com) und ist gemeinfrei. `scripts/weltkarte.mjs` baut sie neu. Die Landschaftsfarben (`public/geo/landschaft.bin`, gebaut von `scripts/landschaft.mjs`) stammen aus dem Reliefbild Natural Earth I und den Höhendaten ETOPO5 der NOAA, beide ebenfalls gemeinfrei. Für nahe Ausschnitte liegen feinere Kacheln in `public/geo/fein` (gebaut von `scripts/worldcover.mjs` und `scripts/landschaft-fein.mjs`), abgeleitet aus [ESA WorldCover 2021](https://esa-worldcover.org) unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
 
 Die Schriften in `public/fonts` haben eigene Lizenzen, siehe `public/fonts/licenses`.
 

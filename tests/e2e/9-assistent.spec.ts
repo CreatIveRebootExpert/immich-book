@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { preflight } from "../../src/lib/export/preflight";
-import { load, login, watch } from "./helpers";
+import { exportPdf, load, login, watch } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -62,6 +62,101 @@ test("Assistent: legt ein fertig gestaltetes Buch mit Stil, Titelseite und Kapit
   // Der Haken folgt erst, wenn gespeichert ist.
   await page.getByRole("checkbox", { name: "Aus Serien nur das beste Foto" }).click();
   await expect(page.getByTestId("series")).toHaveCount(0);
+  expect(bad).toEqual([]);
+});
+
+test("Assistent: macht aus den Fotospots einer Reise Kapitel, Verkehrsmittel und Routenseite", async ({ page }) => {
+  const bad = watch(page);
+  await page.goto("/projects/new");
+  await page.getByRole("button", { name: /50 Medien/ }).click();
+  await expect(page.getByRole("radio", { name: /Alle 48 Fotos/ })).toBeChecked();
+  await page.getByRole("button", { name: /\d\. Serien/ }).click();
+  await expect(page.getByRole("status")).toContainText("3 Serien");
+  await page.getByRole("button", { name: /\d\. Kapitel/ }).click();
+  const preview = page.getByTestId("preview"), titles = page.getByLabel(/^Titel von Kapitel/);
+
+  await expect(page.getByRole("radio", { name: "Intelligent" })).toBeChecked();
+  await expect(titles.first()).toBeVisible();
+  await page.getByRole("radio", { name: "Blanko" }).check();
+  await expect(preview).toContainText(/\d+ Seiten\. /);
+  await expect(titles).toHaveCount(0);
+
+  // Vorschläge: vier Aufenthalte; Fotos ohne Aufnahmeort gehören zum zeitlich nächsten Spot.
+  await page.getByRole("radio", { name: "Reise" }).check();
+  await expect(titles).toHaveCount(4);
+  await expect(preview).toContainText("4 Kapitel");
+  const map = page.getByTestId("trip-map"), panel = page.getByTestId("trip-panel");
+  await expect(map.locator("canvas")).toBeVisible();
+  await expect(map.getByRole("button", { name: "Sammelspot Husum" })).toContainText("03.");
+
+  // Kleiner Radius: Der zweite Fotospot fällt heraus und wird ein eigenes Kapitel. Großer Radius: alles ein Ort.
+  await map.getByRole("button", { name: "Sammelspot Husum" }).click();
+  await expect(map.locator("[data-circle]")).toHaveCount(1);
+  const radius = panel.getByRole("slider", { name: "Radius" });
+  await radius.fill("40");
+  await expect.poll(() => titles.count()).toBeGreaterThan(4);
+
+  // Verknüpfen: Der Punkt gehört dazu, obwohl der Radius ihn nicht erreicht; über Liste und Karte.
+  const links = panel.getByLabel(/^Weitere Punkte verknüpfen/), linked = panel.getByRole("button", { name: /^Verknüpfung lösen/ });
+  await links.selectOption((await links.locator("optgroup[label^=Husum] option").first().getAttribute("value"))!);
+  await expect(titles).toHaveCount(4);
+  await expect(map.locator("[data-link]")).toHaveCount(await linked.count());
+  await linked.first().click();
+  await expect.poll(() => titles.count()).toBeGreaterThan(4);
+  await panel.getByRole("button", { name: "Auf der Karte verknüpfen" }).click();
+  await map.getByRole("button", { name: "Sammelspot Skagen" }).click();
+  await expect(map.getByRole("button", { name: "Sammelspot Skagen" })).toHaveCount(0);
+  await expect(linked.first()).toContainText("Skagen");
+  await panel.getByRole("button", { name: "Verknüpfen beenden" }).click();
+  while (await linked.count()) await linked.first().click();
+  await expect.poll(() => titles.count()).toBeGreaterThan(4);
+  await radius.fill("100");
+  await expect(titles).toHaveCount(4);
+  // Vorschläge: zuerst der Ort der Fotos, dann die Ortssuche von Immich.
+  await panel.getByLabel("Name").fill("Skag");
+  await expect(panel.locator("datalist option")).toHaveText([/Fotos$/, /Nordjylland, \d+(,\d)? km$/]);
+  await panel.getByLabel("Name").fill("Nordseeküste");
+  await expect(titles.first()).toHaveValue("Nordseeküste");
+  await expect(titles.nth(2)).toHaveValue("Nordseeküste");
+  await titles.nth(2).fill("Wieder am Meer");
+
+  // Verkehrsmittel: nur Icons, der Name steht allein im aria-label.
+  await map.getByRole("button", { name: /^Strecke Nordseeküste nach Skagen/ }).first().click();
+  await expect(panel.getByRole("button", { name: "Schiff" })).toHaveText("");
+  await panel.getByRole("button", { name: "Schiff" }).click();
+  await expect(panel.getByRole("button", { name: "Schiff" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("list", { name: "Kapitel" }).getByRole("button", { name: "Strecke Nordseeküste nach Skagen: Schiff" })).toHaveCount(1);
+  await page.getByRole("checkbox", { name: /Verkehrsmittel der Anreise/ }).check();
+  await page.getByRole("checkbox", { name: /Reiseroute/ }).check();
+  await expect(preview).toContainText("Reiseroute");
+
+  // Zu wenige Seiten: kein stilles Zusammenlegen, sondern ein Hinweis mit Knopf.
+  await page.getByRole("button", { name: /\d\. Umfang/ }).click();
+  await page.getByLabel("Seiten", { exact: true }).fill("4");
+  await page.getByLabel("Seiten", { exact: true }).press("Enter");
+  await page.getByRole("button", { name: /\d\. Kapitel/ }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "mindestens 10 Seiten" })).toBeVisible();
+  await page.getByRole("button", { name: "10 Seiten nehmen" }).click();
+  await expect(preview).toContainText("10 Seiten, 4 Kapitel");
+
+  const textStep = page.getByRole("button", { name: /\d\. Texte/ });
+  if (await textStep.count()) await textStep.click();
+  await page.getByRole("button", { name: "Buch anlegen", exact: true }).click();
+  await expect(page).toHaveURL(/\/projects\/[a-z0-9]{12,}$/);
+  await expect(page.getByTestId("photo-count")).toBeVisible();
+  const id = page.url().split("/").at(-1)!;
+  const { book } = await load(page, id);
+  const texts = book.pages.map((p) => p.elements.flatMap((e) => (e.type === "text" ? [e.text] : [])));
+  const icons = book.pages.map((p) => p.elements.flatMap((e) => (e.type === "ornament" && e.ornament.startsWith("transport-") ? [e.ornament] : [])));
+  expect(texts[1]).toEqual(expect.arrayContaining(["Unsere Route", "Nordseeküste", "Skagen"]));
+  expect(icons[1]).toContain("transport-ship");
+  expect(book.pages[1].elements.flatMap((e) => (e.type === "ornament" && e.art ? [e.art.name] : []))).toEqual(expect.arrayContaining(["Gewässer", "Wald", "Reiseroute"]));
+  const chapters = texts.map((t, i) => ({ t, i })).filter(({ t, i }) => i > 1 && t.some((x) => ["Nordseeküste", "Skagen", "Wieder am Meer"].includes(x)));
+  expect(chapters).toHaveLength(4);
+  expect(chapters.map(({ i }) => icons[i].length)).toEqual([0, 1, 1, 1]);
+  expect(icons[chapters[1].i]).toEqual(["transport-ship"]);
+  expect(JSON.stringify(book)).not.toMatch(/"gps"|54\.477/);
+  expect((await exportPdf(page, id)).subarray(0, 5).toString()).toBe("%PDF-");
   expect(bad).toEqual([]);
 });
 
