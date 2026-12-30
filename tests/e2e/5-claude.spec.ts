@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { preflight } from "../../src/lib/export/preflight";
 import type { Element } from "../../src/lib/book/types";
-import { CLAUDE_KEY, createBook, KEY, LARGE, load, login, open, put, saved, textEl, watch } from "./helpers";
+import { CLAUDE_KEY, createBook, LARGE, load, login, open, put, saved, textEl, watch } from "./helpers";
 
 const CLAUDE = "http://127.0.0.1:3197";
 type Sent = { model: string; system: string; output_config: { effort: string }; fallbacks: unknown; messages: { content: { type: string; text?: string }[] }[] };
@@ -12,7 +12,6 @@ const sent = async (page: Page) => (await (await page.request.get(`${CLAUDE}/__r
 test.describe.configure({ mode: "serial" });
 test.beforeEach(async ({ page }) => {
   await login(page);
-  await page.request.put("/api/immich/key", { data: { key: KEY } });
   expect((await page.request.put("/api/anthropic/key", { data: { key: CLAUDE_KEY } })).status()).toBe(200);
   await setMode(page, "ok");
 });

@@ -41,5 +41,5 @@ export const currentUser = cache(async () => {
 export async function requireUser() {
   const user = await currentUser();
   if (user) return user;
-  redirect((await db.user.count()) === 0 ? "/setup" : "/login");
+  redirect("/login");
 }

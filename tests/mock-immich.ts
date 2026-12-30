@@ -1,4 +1,5 @@
 /** Nachbau der genutzten Immich-Endpunkte mit künstlichen Fotos. Start: npm run mock:immich */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -16,6 +17,9 @@ const PEOPLE = ["Ada", "Bruno", "Cleo"];
 const personId = (i: number) => uuid(6, i);
 /** HDR-Foto (PQ, BT.2020) wie aus einer Kamera, dazu die flaue Fassung, die Immich daraus macht */
 const HDR = { heic: readFileSync(path.join(import.meta.dirname, "fixtures/hdr-pq.heic")), view: path.join(import.meta.dirname, "fixtures/hdr-pq-immich.png") };
+/** Nutzer mit festem API-Key und fester Sitzung */
+const USERS = (["admin", "second"] as const).map((who, i) => ({ who, id: uuid(5, i), key: `mock-key-${who}`, session: `mock-session-${who}`, ...(JSON.parse(readFileSync(path.join(import.meta.dirname, "check-accounts.json"), "utf8"))[who] as { name: string; admin: boolean }) }));
+const RIGHTS = ["user.read", "album.read", "asset.read", "asset.view", "asset.download", "face.read", "person.read"];
 const PLACES = [["Husum", "Deutschland"], ["Skagen", "Dänemark"], [null, null]];
 type P = ReturnType<typeof photo>;
 function photo(album: number, i: number) {
@@ -78,10 +82,30 @@ createServer(async (req, res) => {
   const body = raw ? JSON.parse(raw) : {};
   const key = req.headers["x-api-key"];
   if (path === "/server/version") return json(V4 ? { major: 4, minor: 0, patch: 1 } : { major: 3, minor: 2, patch: 2 });
-  if (path === "/server/features") return json({ smartSearch: ML, facialRecognition: ML, ocr: ML });
-  if (key !== "mock-key-full" && key !== "mock-limited") return json({ message: "Invalid API key" }, 401);
-  if (path === "/api-keys/me") return json({ permissions: key === "mock-key-full" ? ["all"] : ["user.read", "album.read"] });
-  if (path === "/users/me") return json({ name: "Testkonto" });
+  if (path === "/server/features") return json({ smartSearch: ML, facialRecognition: ML, ocr: ML, oauth: true });
+  // Anmeldung: Immich reicht zum Anbieter weiter, den hier /idp nachstellt, und prüft dessen Rückgabe samt PKCE.
+  if (path === "/oauth/authorize") return json({ url: `http://127.0.0.1:${PORT}/idp?${new URLSearchParams({ redirect_uri: body.redirectUri, state: body.state, code_challenge: body.codeChallenge })}` }, 201);
+  if (path === "/idp") {
+    const q = url.searchParams;
+    const link = (label: string, extra: Record<string, string>) => `<p><a href="${q.get("redirect_uri")}?${new URLSearchParams({ state: q.get("state")!, ...extra })}">${label}</a></p>`.replaceAll("&", "&amp;");
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end(`<!doctype html><link rel="icon" href="data:,"><h1>Anbieter</h1>${USERS.map((u) => link(u.name, { code: `${u.who}~${q.get("code_challenge")}` })).join("")}${link("Unbekannt", { code: "niemand~x" })}${link("Abbrechen", { error: "access_denied" })}`);
+  }
+  if (path === "/oauth/callback") {
+    const q = new URL(body.url).searchParams;
+    const [who, challenge] = (q.get("code") ?? "").split("~");
+    const user = USERS.find((u) => u.who === who);
+    if (!user || q.get("state") !== body.state || createHash("sha256").update(body.codeVerifier).digest("base64url") !== challenge) return json({ message: "OAuth authentication failed" }, 400);
+    return json({ accessToken: user.session, userId: user.id, userEmail: `${user.who}@example.org`, name: user.name, isAdmin: user.admin }, 201);
+  }
+  const session = USERS.find((u) => req.headers.authorization === `Bearer ${u.session}`);
+  if (session && path === "/auth/logout") return json({ successful: true, redirectUri: "/auth/login" });
+  if (session && path === "/api-keys" && req.method === "POST")
+    return JSON.stringify(body.permissions) === JSON.stringify(RIGHTS) ? json({ secret: session.key, apiKey: { name: body.name } }, 201) : json({ message: "Unerwartete Rechte" }, 400);
+  const user = USERS.find((u) => u.key === key);
+  if (!user) return json({ message: "Invalid API key" }, 401);
+  if (path === "/api-keys/me") return json({ permissions: RIGHTS });
+  if (path === "/users/me") return json({ id: user.id, name: user.name });
   if (path === "/people") return json({ people: PEOPLE.map((name) => ({ name, isHidden: false })), hidden: 0, total: PEOPLE.length, hasNextPage: false });
   if (path === "/albums") return json(ALBUMS.map((a) => ({ id: a.id, albumName: a.name, description: "", assetCount: a.count + a.videos, albumThumbnailAssetId: byAlbum.get(a.id)![0].id, startDate: "2026-06-03T08:00:00Z", endDate: "2026-06-08T08:00:00Z", shared: false })));
   if (path === "/search/metadata" || path === "/search/smart") {

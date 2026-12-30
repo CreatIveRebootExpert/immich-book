@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import sharp from "sharp";
 import { close, inspect } from "../check-pdf";
-import { createBook, difference, exportPdf, gs, KEY, load, login, open, photoEl, photoId, put, saved, shotPage, SMALL, textEl, watch } from "./helpers";
+import { createBook, difference, exportPdf, gs, load, login, open, photoEl, photoId, put, saved, shotPage, SMALL, textEl, watch } from "./helpers";
 
 const ICC = process.env.TEST_ICC || "/Library/ColorSync/Profiles/ISOcoated_v2_300_eci.icc";
 
@@ -11,7 +11,6 @@ test("Vorlage der Druckerei: Umschlag mit Buchrücken, Innenteil und CMYK-PDF", 
   const page = await (await browser.newContext({ deviceScaleFactor: 2, viewport: { width: 1600, height: 1000 }, baseURL: "http://localhost:3101" })).newPage();
   const bad = watch(page);
   await login(page);
-  await page.request.put("/api/immich/key", { data: { key: KEY } });
   await page.request.post("/api/icc", { multipart: { file: { name: "p.icc", mimeType: "application/octet-stream", buffer: readFileSync(ICC) } }, headers: { origin: "http://localhost:3101" } });
   const id = await createBook(page, { title: "Hardcover", pages: 6 });
   const { photos } = await (await page.request.get(`/api/albums/${SMALL}`)).json();

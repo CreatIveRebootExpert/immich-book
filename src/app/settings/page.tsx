@@ -1,22 +1,21 @@
 import { AgentAccess } from "@/components/AgentAccess";
-import { AuthForm } from "@/components/AuthForm";
 import { ClaudeKeyForm } from "@/components/ClaudeKeyForm";
 import { Header } from "@/components/Header";
-import { ImmichKeyForm } from "@/components/ImmichKeyForm";
+import { LoginForm } from "@/components/LoginForm";
 import { Uploads } from "@/components/Uploads";
 import { aiReady } from "@/lib/ai/key";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { requireUser } from "@/lib/session";
 import { accessList } from "@/lib/tokens";
-import { createUserAction, deleteUserAction } from "../actions";
+import { deleteUserAction } from "../actions";
 
 export const metadata = { title: "Einstellungen" };
 
 export default async function SettingsPage() {
   const me = await requireUser();
   const [users, icc, fonts, access] = await Promise.all([
-    me.role === "ADMIN" ? db.user.findMany({ select: { id: true, username: true, role: true }, orderBy: { createdAt: "asc" } }) : [],
+    me.role === "ADMIN" ? db.user.findMany({ select: { id: true, username: true, role: true, immichId: true }, orderBy: { createdAt: "asc" } }) : [],
     db.iccProfile.findMany({ where: { ownerId: me.id }, select: { id: true, name: true, colorSpace: true } }),
     db.font.findMany({ where: { ownerId: me.id }, select: { id: true, family: true } }),
     accessList(me.id),
@@ -28,7 +27,11 @@ export default async function SettingsPage() {
         <h1 className="text-2xl font-semibold">Einstellungen</h1>
         <section className="card p-5">
           <h2 className="mb-3 text-lg font-semibold">Immich</h2>
-          <ImmichKeyForm connectedAs={me.immichUserName} serverUrl={env.immichUrl} />
+          {me.immichKeyEnc && me.immichId
+            ? <p className="mb-3">Verbunden mit <b>{env.immichUrl}</b> als <b>{me.username}</b>.</p>
+            : <p className="mb-3">Dieses Konto stammt aus der Zeit eigener Passwörter. Verbinde es jetzt mit Immich, damit du dich weiter anmelden kannst.</p>}
+          <LoginForm submit={me.immichId ? "Neu verbinden" : "Mit Immich verbinden"} />
+          <p className="mt-3 text-muted">Die App hat dafür in Immich den API-Key „Fotobuch“ mit reinen Leserechten angelegt. Er liegt verschlüsselt auf dem Server und wird nie an den Browser geschickt.</p>
         </section>
         <section className="card p-5">
           <h2 className="mb-1 text-lg font-semibold">Zugang für Agenten (MCP)</h2>
@@ -52,11 +55,13 @@ export default async function SettingsPage() {
         </section>
         {me.role === "ADMIN" && (
           <section className="card p-5">
-            <h2 className="mb-3 text-lg font-semibold">Nutzer</h2>
-            <ul className="mb-4 divide-y divide-line">
+            <h2 className="mb-1 text-lg font-semibold">Nutzer</h2>
+            <p className="mb-3 text-muted">Konten entstehen bei der ersten Anmeldung über Immich. Wer dort Admin ist, ist es auch hier.</p>
+            <ul className="divide-y divide-line">
               {users.map((u) => (
                 <li key={u.id} className="flex items-center gap-2 py-2">
                   {u.username} {u.role === "ADMIN" && <span className="text-muted">Admin</span>}
+                  {!u.immichId && <span className="text-muted">noch nicht mit Immich verbunden</span>}
                   {u.id !== me.id && (
                     <details className="ml-auto">
                       <summary className="btn btn-danger">Löschen</summary>
@@ -70,7 +75,6 @@ export default async function SettingsPage() {
                 </li>
               ))}
             </ul>
-            <div className="max-w-sm"><AuthForm action={createUserAction} submit="Nutzer anlegen" isNew /></div>
           </section>
         )}
       </main>

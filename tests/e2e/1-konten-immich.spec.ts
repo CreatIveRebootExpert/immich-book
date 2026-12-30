@@ -1,24 +1,20 @@
 import { expect, test } from "@playwright/test";
 import { accounts, createBook, KEY, login, watch } from "./helpers";
 
-test("M0: erster Nutzer wird Admin, legt weitere an; fremde Bücher ergeben 404", async ({ page, browser }) => {
+test("M0: Anmeldung über Immich legt Konten an; fremde Bücher ergeben 404", async ({ page, browser }) => {
   const bad = watch(page);
   await page.goto("/");
-  await expect(page).toHaveURL(/\/setup$/);
+  await expect(page).toHaveURL(/\/login$/);
   await login(page);
-  await page.goto("/settings");
-  await page.getByLabel("Benutzername").fill(accounts.second.username);
-  await page.getByLabel(/Passwort/).fill(accounts.second.password);
-  await page.getByRole("button", { name: "Nutzer anlegen" }).click();
-  await expect(page.getByText(accounts.second.username).first()).toBeVisible();
   const id = await createBook(page, { title: "Nur für A" });
 
   const b = await (await browser.newContext()).newPage();
-  await b.goto("/setup");
-  await expect(b).toHaveURL(/\/login$/);
   expect((await b.request.get(`/api/projects/${id}`)).status()).toBe(401);
   await login(b, "second");
-  await expect(b.getByRole("button", { name: "Nutzer anlegen" })).toHaveCount(0);
+  await b.goto("/settings");
+  await expect(b.getByRole("heading", { name: "Nutzer" })).toHaveCount(0);
+  await page.goto("/settings");
+  await expect(page.getByRole("listitem").filter({ hasText: accounts.second.name })).toBeVisible();
   for (const [m, u] of [["get", ""], ["put", ""], ["patch", ""], ["delete", ""], ["get", "/versions"], ["post", "/versions"], ["get", "/exports"], ["post", "/exports"], ["post", "/assets"], ["post", "/ai/estimate"], ["post", "/ai/run"], ["get", "/exports/x/file"]] as const)
     expect((await b.request[m](`/api/projects/${id}${u}`, m === "get" ? {} : { data: {} })).status(), `${m} ${u}`).toBe(404);
   expect((await b.goto(`/projects/${id}`))!.status()).toBe(404);
@@ -26,22 +22,30 @@ test("M0: erster Nutzer wird Admin, legt weitere an; fremde Bücher ergeben 404"
   expect(bad).toEqual([]);
 });
 
-test("M1: Key-Fehler sind verständlich, der Key bleibt auf dem Server", async ({ page }) => {
+test("Abgebrochene, abgelehnte und fremde Anmeldungen führen zu keiner Sitzung", async ({ page }) => {
+  const start = async () => { await page.goto("/login"); await page.getByRole("button", { name: "Mit Immich anmelden" }).click(); };
+  await start();
+  await page.getByRole("link", { name: "Abbrechen" }).click();
+  await expect(page.getByText("wurde abgebrochen")).toBeVisible();
+  await start();
+  await page.getByRole("link", { name: "Unbekannt" }).click();
+  await expect(page.getByText("nicht angenommen")).toBeVisible();
+  await start();
+  // Untergeschobene Rückkehr mit fremdem Zustand; danach ist auch der echte Vorgang verbraucht.
+  const real = (await page.getByRole("link", { name: accounts.admin.name }).getAttribute("href"))!;
+  await page.goto(real.replace(/state=[^&]+/, "state=fremd"));
+  await expect(page.getByText("ist abgelaufen")).toBeVisible();
+  await page.goto(real);
+  await expect(page.getByText("ist abgelaufen")).toBeVisible();
+  expect((await page.request.get("/api/projects/x")).status()).toBe(401);
+});
+
+test("M1: Der API-Key entsteht bei der Anmeldung und bleibt auf dem Server", async ({ page }) => {
   const bodies: string[] = [];
-  page.on("response", async (r) => { if (/json|html|text/.test(r.headers()["content-type"] ?? "")) bodies.push(await r.text().catch(() => "")); });
+  page.on("response", async (r) => { if (r.url().startsWith("http://localhost") && /json|html|text/.test(r.headers()["content-type"] ?? "")) bodies.push(await r.text().catch(() => "")); });
   await login(page);
   await page.goto("/settings");
-  const key = page.getByLabel("API-Key");
-  const go = page.getByRole("button", { name: "Prüfen und speichern" });
-  await key.fill("ungueltiger-key");
-  await go.click();
-  await expect(page.getByText("lehnt den API-Key ab")).toBeVisible();
-  await key.fill("mock-limited");
-  await go.click();
-  await expect(page.getByText("Dem API-Key fehlen Rechte: asset.read")).toBeVisible();
-  await key.fill(KEY);
-  await go.click();
-  await expect(page.getByText("Testkonto")).toBeVisible();
+  await expect(page.getByText("Verbunden mit")).toContainText(accounts.admin.name);
   const id = await createBook(page, { title: "Metadaten" });
   await page.goto(`/projects/${id}`);
   await expect(page.getByTestId("photo-count")).toHaveText("48 von 48 Fotos");
@@ -63,5 +67,5 @@ test("M1: Key-Fehler sind verständlich, der Key bleibt auf dem Server", async (
     await expect(page.getByText("Treffer für")).toBeVisible();
   }
   expect(bodies.length).toBeGreaterThan(3);
-  expect(bodies.some((b) => b.includes(KEY))).toBe(false);
+  expect(bodies.some((b) => KEY.test(b))).toBe(false);
 });

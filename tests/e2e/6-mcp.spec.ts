@@ -4,13 +4,12 @@ import path from "node:path";
 import sharp from "sharp";
 import { inspect } from "../check-pdf";
 import { connect } from "../mcp-client";
-import { CLAUDE_KEY, createBook, KEY, load, login, open, put, saved, SMALL, textEl, watch } from "./helpers";
+import { CLAUDE_KEY, createBook, load, login, open, put, saved, SMALL, textEl, watch } from "./helpers";
 
 const BASE = "http://localhost:3101";
 const NAMES = /\b(Ada|Bruno|Cleo)\b/;
 async function agent(page: Page, canWrite = true, who: "admin" | "second" = "admin") {
   await login(page, who);
-  expect((await page.request.put("/api/immich/key", { data: { key: KEY } })).status()).toBe(200);
   const r = await page.request.post("/api/tokens", { data: { name: "Testagent", canWrite, days: 1 } });
   expect(r.status()).toBe(201);
   const { token, id } = (await r.json()) as { token: string; id: string };
@@ -198,7 +197,6 @@ test("M8: Anthropic-Schlüssel ist eine Option; Zugang in den Einstellungen anle
   const bodies: string[] = [];
   page.on("response", async (r) => { if (/json|html|text/.test(r.headers()["content-type"] ?? "")) bodies.push(await r.text().catch(() => "")); });
   await login(page, "second");
-  await page.request.put("/api/immich/key", { data: { key: KEY } });
   await page.request.delete("/api/anthropic/key");
   const book = await createBook(page, { title: "Ohne Schlüssel", pages: 4 });
   const { revision } = await load(page, book);

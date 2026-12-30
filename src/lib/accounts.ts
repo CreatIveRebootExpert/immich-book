@@ -1,30 +1,47 @@
 import "server-only";
-import { z } from "zod";
-import { hashPassword, verifyPassword } from "./crypto";
 import { rm } from "node:fs/promises";
+import type { User } from "@prisma/client";
+import { HttpError } from "./api";
+import { decryptSecret, encryptSecret } from "./crypto";
 import { db } from "./db";
 import { dataPath, discard } from "./files";
+import { ImmichClient, type Login } from "./immich/client";
 
-export const credentials = z.object({
-  username: z.string().trim().toLowerCase().min(3, "Der Benutzername braucht mindestens 3 Zeichen.").max(40)
-    .regex(/^[a-z0-9._-]+$/, "Im Benutzernamen sind nur a-z, 0-9, Punkt, Strich und Unterstrich erlaubt."),
-  password: z.string().min(10, "Das Passwort braucht mindestens 10 Zeichen.").max(200),
-});
-
-/** Legt nur dann den Admin an, wenn es noch keinen Nutzer gibt. */
-export async function createFirstAdmin(input: unknown) {
-  const { username, password } = credentials.parse(input);
-  const passwordHash = await hashPassword(password);
-  return db.$transaction(async (tx) => {
-    if ((await tx.user.count()) > 0) return null;
-    return tx.user.create({ data: { username, passwordHash, role: "ADMIN" } });
-  });
+/** Wem gehört der gespeicherte Key? `null`, wenn er fehlt, unlesbar oder ungültig ist. Ist Immich gestört, wirft es. */
+async function keyOwner(user: User, check: (c: ImmichClient) => Promise<{ id: string }>): Promise<string | null> {
+  if (!user.immichKeyEnc) return null;
+  let key: string;
+  try {
+    key = decryptSecret(user.immichKeyEnc, user.id);
+  } catch {
+    return null;
+  }
+  try {
+    return (await check(new ImmichClient(key))).id;
+  } catch (e) {
+    if (e instanceof HttpError && (e.code === "immich_key_invalid" || e.code === "immich_permission")) return null;
+    throw e;
+  }
 }
 
-export async function createUser(input: unknown) {
-  const { username, password } = credentials.parse(input);
-  if (await db.user.findUnique({ where: { username } })) return null;
-  return db.user.create({ data: { username, passwordHash: await hashPassword(password) } });
+/** Konto aus der Zeit eigener Passwörter: das gerade angemeldete, sonst das, dessen API-Key diesem Immich-Nutzer gehört. */
+async function findOldAccount(immichId: string, current: User | null) {
+  if (current && !current.immichId) return current;
+  for (const user of await db.user.findMany({ where: { immichId: null, immichKeyEnc: { not: null } }, orderBy: { createdAt: "asc" } }))
+    if ((await keyOwner(user, (c) => c.me())) === immichId) return user;
+  return null;
+}
+
+/** Findet oder erstellt das Konto zu einer von Immich bestätigten Anmeldung und sorgt für einen gültigen API-Key. */
+export async function signIn(login: Login, current: User | null = null): Promise<User> {
+  const data = { immichId: login.id, username: login.name, role: login.admin ? "ADMIN" : "USER" } as const;
+  const known = (await db.user.findUnique({ where: { immichId: login.id } })) ?? (await findOldAccount(login.id, current));
+  const user = known
+    ? await db.user.update({ where: { id: known.id }, data })
+    : await db.user.upsert({ where: { immichId: login.id }, create: data, update: data });
+  if ((await keyOwner(user, (c) => c.verify())) === login.id) return user;
+  const key = await new ImmichClient({ session: login.token }).createKey();
+  return db.user.update({ where: { id: user.id }, data: { immichKeyEnc: encryptSecret(key, user.id) } });
 }
 
 /** Löscht ein Konto samt Büchern, Profilen, Schriften, Exporten und Bildcache. */
@@ -36,24 +53,4 @@ export async function deleteUser(id: string) {
     ...user.iccProfiles.map((f) => discard("icc", f.file)), ...user.fonts.map((f) => discard("fonts", f.file)),
     ...user.projects.flatMap((p) => p.exports.map((f) => discard("exports", f.file!))), rm(dataPath("cache", id), { recursive: true, force: true }),
   ]);
-}
-
-const attempts = new Map<string, { n: number; until: number }>();
-const DUMMY = `${Buffer.alloc(16).toString("base64")}.${Buffer.alloc(32).toString("base64")}`;
-
-export async function authenticate(usernameRaw: string, password: string) {
-  const username = usernameRaw.trim().toLowerCase().slice(0, 40);
-  const now = Date.now();
-  if (attempts.size > 1000) for (const [k, v] of attempts) if (v.until < now) attempts.delete(k);
-  const a = attempts.get(username);
-  if (a && a.until > now && a.n >= 8) return "blocked" as const;
-  const user = await db.user.findUnique({ where: { username } });
-  // Auch bei unbekanntem Namen rechnen, damit die Antwortzeit nichts verrät.
-  const ok = await verifyPassword(password.slice(0, 200), user?.passwordHash ?? DUMMY);
-  if (user && ok) {
-    attempts.delete(username);
-    return user;
-  }
-  attempts.set(username, { n: a && a.until > now ? a.n + 1 : 1, until: now + 10 * 60_000 });
-  return null;
 }

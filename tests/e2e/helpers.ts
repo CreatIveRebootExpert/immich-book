@@ -10,17 +10,17 @@ import type { Book, Element, Page as BookPage, PrintSettings } from "../../src/l
 export const SMALL = "00000009-0000-4000-8000-000000000001";
 export const LARGE = "00000009-0000-4000-8000-000000000002";
 export const photoId = (i: number, album = 1) => `${String(album).padStart(8, "0")}-0000-4000-8000-${String(i).padStart(12, "0")}`;
-export const KEY = "mock-key-full";
+/** Anfang aller API-Keys und Sitzungen des Immich-Nachbaus */
+export const KEY = /mock-(key|session)-/;
 export const CLAUDE_KEY = "mock-claude-key";
-type Account = { username: string; password: string };
+type Account = { name: string; admin: boolean };
 export const accounts = JSON.parse(readFileSync(path.resolve("tests/check-accounts.json"), "utf8")) as Record<"admin" | "second", Account>;
 
+/** Anmeldung über den Immich-Nachbau und dessen nachgestellten Anbieter */
 export async function login(page: Page, who: "admin" | "second" = "admin") {
   await page.goto("/login");
-  if (page.url().endsWith("/setup")) await page.goto("/setup");
-  await page.getByLabel("Benutzername").fill(accounts[who].username);
-  await page.getByLabel(/Passwort/).fill(accounts[who].password);
-  await page.getByRole("button", { name: /Anmelden|Konto anlegen/ }).click();
+  await page.getByRole("button", { name: "Mit Immich anmelden" }).click();
+  await page.getByRole("link", { name: accounts[who].name }).click();
   await expect(page.getByRole("heading", { name: "Meine Bücher" })).toBeVisible();
 }
 /** Sammelt unerwartete Konsolenfehler und fehlgeschlagene Anfragen. */

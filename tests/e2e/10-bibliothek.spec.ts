@@ -1,9 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createBook, KEY, load, login, watch } from "./helpers";
+import { createBook, load, login, watch } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await login(page);
-  await page.request.put("/api/immich/key", { data: { key: KEY } });
 });
 
 const room = (page: Page) => page.getByTestId("room");

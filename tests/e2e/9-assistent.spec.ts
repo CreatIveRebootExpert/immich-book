@@ -1,10 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { preflight } from "../../src/lib/export/preflight";
-import { KEY, load, login, watch } from "./helpers";
+import { load, login, watch } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await login(page);
-  await page.request.put("/api/immich/key", { data: { key: KEY } });
 });
 
 test("Assistent: legt ein fertig gestaltetes Buch mit Stil, Titelseite und Kapiteln an", async ({ page }) => {

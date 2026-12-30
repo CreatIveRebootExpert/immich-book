@@ -20,11 +20,23 @@ In `.env` außerdem setzen:
 | `APP_URL` | Adresse, unter der die App im Browser geöffnet wird. Weicht sie ab, werden Änderungen abgelehnt |
 | `APP_PORT` | Port auf dem Rechner, Standard 3100 |
 
-Öffne danach `APP_URL`. Das erste Konto wird Admin und legt unter „Einstellungen“ weitere an. Richte es sofort ein, denn bis dahin kann das jeder, der die Seite erreicht. Außerhalb des Heimnetzes gehört ein Reverse-Proxy mit HTTPS davor.
+Außerhalb des Heimnetzes gehört ein Reverse-Proxy mit HTTPS davor.
+
+## Anmeldung
+
+Die App hat keine eigenen Passwörter. Sie nutzt die OAuth-Anmeldung, die in Immich eingerichtet ist (dort unter Verwaltung › Einstellungen › OAuth), zum Beispiel mit Google.
+
+1. In Immich muss OAuth eingeschaltet sein, und der Immich-Server muss den Anbieter erreichen.
+2. Trage beim Anbieter, im selben OAuth-Client wie für Immich, eine weitere Weiterleitungsadresse ein: `APP_URL` gefolgt von `/api/auth/callback`, also etwa `https://fotobuch.example.org/api/auth/callback`. Google verlangt HTTPS und eine echte Domain, außer bei `localhost`.
+3. Öffne `APP_URL` und wähle „Mit Immich anmelden“.
+
+Konten entstehen bei der ersten Anmeldung. Herein kommt jeder, der sich in Immich per OAuth anmelden kann; ist dort „Auto Register“ an, auch neue Nutzer. Wer in Immich Admin ist, ist es nach der nächsten Anmeldung auch hier.
+
+**Umstieg von eigenen Passwörtern:** Bei der ersten Anmeldung findet die App das bisherige Konto über seinen gespeicherten API-Key. Ist der Key nicht mehr gültig, verbinde das Konto in einem noch angemeldeten Browser unter „Einstellungen“ mit Immich, sonst entsteht ein neues, leeres Konto.
 
 ## Rechte in Immich
 
-Jeder Nutzer hinterlegt in den Einstellungen einen eigenen API-Key. Nötig sind nur Leserechte: `user.read`, `album.read`, `asset.read`, `asset.view`, `asset.download`, `face.read`, `person.read`. Der Key liegt verschlüsselt in der Datenbank und wird nie an den Browser geschickt.
+Bei der Anmeldung legt die App in Immich für den Nutzer einen API-Key „Fotobuch“ an, nur mit Leserechten: `user.read`, `album.read`, `asset.read`, `asset.view`, `asset.download`, `face.read`, `person.read`. Der Key liegt verschlüsselt in der Datenbank und wird nie an den Browser geschickt. Wird er in Immich gelöscht, entsteht bei der nächsten Anmeldung ein neuer; die Immich-Sitzung selbst beendet die App sofort. Beim Löschen eines Kontos bleibt der Key in Immich bestehen und muss dort entfernt werden.
 
 ## Startseite
 
@@ -116,7 +128,7 @@ Personennamen werden in allen Fällen nur gesendet, wenn du sie für das Buch fr
 
 ## Sicherung
 
-Alles liegt im Volume `immich-book_data`. Sichere es bei gestoppter App und bewahre `ENCRYPTION_KEY` getrennt auf: Ohne ihn müssen alle Nutzer ihre Schlüssel für Immich und Anthropic neu eingeben.
+Alles liegt im Volume `immich-book_data`. Sichere es bei gestoppter App und bewahre `ENCRYPTION_KEY` getrennt auf: Ohne ihn müssen sich alle Nutzer neu anmelden und ihren Anthropic-Schlüssel neu eingeben.
 
 ```sh
 docker compose stop

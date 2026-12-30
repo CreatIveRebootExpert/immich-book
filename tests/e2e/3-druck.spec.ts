@@ -4,12 +4,11 @@ import sharp from "sharp";
 import { BACKGROUNDS } from "../../src/lib/book/presets";
 import { FONTS } from "../../src/lib/fonts/catalog";
 import { close, inspect } from "../check-pdf";
-import { createBook, difference, exportPdf, FX, gs, KEY, LARGE, login, open, photoEl, photoId, put, raster, shotPage, SMALL, textEl, withAssets } from "./helpers";
+import { createBook, difference, exportPdf, FX, gs, LARGE, login, open, photoEl, photoId, put, raster, shotPage, SMALL, textEl, withAssets } from "./helpers";
 
 const ICC = process.env.TEST_ICC || "/Library/ColorSync/Profiles/ISOcoated_v2_300_eci.icc";
 test.beforeEach(async ({ page }) => {
   await login(page);
-  await page.request.put("/api/immich/key", { data: { key: KEY } });
 });
 
 test("HDR-Fotos sind in Vorschau und PDF richtig umgerechnet", async ({ browser }) => {

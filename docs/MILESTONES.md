@@ -205,3 +205,14 @@ Belege: `10-bibliothek.spec.ts`; Sichtprüfung per Bildschirmfoto mit dem Test-I
 - [ ] Gefällt mit den eigenen Büchern (Sichtprüfung)
 
 Belege: `10-bibliothek.spec.ts`; Sichtprüfung per Bildschirmfoto mit dem Test-Immich.
+
+## M12: Anmeldung über Immich (Ergänzung vom 30.12.2026)
+
+- [x] Keine eigenen Passwörter mehr; die App nutzt das OAuth, das in Immich eingerichtet ist, mit Zustand und PKCE
+- [x] Der API-Key entsteht bei der Anmeldung, nur mit Leserechten; die Immich-Sitzung wird sofort beendet
+- [x] Admin-Recht und Name folgen Immich bei jeder Anmeldung
+- [x] Bestehende Konten werden über ihren API-Key gefunden oder in den Einstellungen verbunden
+- [x] Abgebrochene, abgelehnte und untergeschobene Anmeldungen führen zu keiner Sitzung
+- [ ] Anmeldung mit echtem Immich und Google (mit Nachbauten: ja)
+
+Belege: `accounts.test.ts`, `client.test.ts`, `1-konten-immich.spec.ts`, `ablauf.spec.ts`.

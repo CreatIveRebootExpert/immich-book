@@ -34,12 +34,20 @@ describe("ImmichClient", () => {
   ])("übersetzt Fehler %i", async (status, body, text) => {
     await expect(fake(() => [status, body]).client.albums()).rejects.toThrow(text);
   });
-  it("meldet fehlende Rechte und alte Versionen schon beim Speichern", async () => {
+  it("meldet fehlende Rechte und alte Versionen schon bei der Anmeldung", async () => {
     const run = (minor: number, permissions: string[]) =>
-      fake(({ url }) => [200, url === "/server/version" ? { major: 3, minor } : url === "/users/me" ? { name: "Eva" } : { permissions }]).client.verify();
+      fake(({ url }) => [200, url === "/server/version" ? { major: 3, minor } : url === "/users/me" ? { id: "eva", name: "Eva" } : { permissions }]).client.verify();
     await expect(run(1, ["all"])).rejects.toThrow(/zu alt/);
     await expect(run(2, ["user.read", "album.read"])).rejects.toThrow(/asset\.read, asset\.view/);
-    await expect(run(2, ["all"])).resolves.toEqual({ name: "Eva" });
+    await expect(run(2, ["all"])).resolves.toEqual({ id: "eva" });
+  });
+  it("erklärt, warum die Anmeldung nicht beginnt", async () => {
+    const run = (oauth: boolean, status = 201, url = "https://anbieter.example/auth") =>
+      fake((c) => (c.url === "/server/version" ? [200, { major: 4, minor: 0 }] : c.url === "/server/features" ? [200, { oauth }] : [status, { url }])).client.startLogin("https://buch/cb", "s", "c");
+    await expect(run(false)).rejects.toThrow(/OAuth nicht eingeschaltet/);
+    await expect(run(true, 500)).rejects.toThrow(/erreicht der Immich-Server den Anmeldedienst nicht/);
+    await expect(run(true, 201, "javascript:alert(1)")).rejects.toThrow(/ungültige Anmeldeadresse/);
+    await expect(run(true)).resolves.toBe("https://anbieter.example/auth");
   });
   it("nennt einen nicht erreichbaren Server beim Namen", async () => {
     const c = new ImmichClient("k", "http://immich", (async () => { throw new TypeError("fetch failed"); }) as typeof fetch);

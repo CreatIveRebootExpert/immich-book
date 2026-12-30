@@ -1,9 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { createBook, KEY, load, login, open, photoEl, photoId, put, saved, textEl, watch, withAssets } from "./helpers";
+import { createBook, load, login, open, photoEl, photoId, put, saved, textEl, watch, withAssets } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await login(page);
-  await page.request.put("/api/immich/key", { data: { key: KEY } });
 });
 
 test("M2: Formatwechsel erhält Inhalte und meldet neue Konflikte", async ({ page }) => {

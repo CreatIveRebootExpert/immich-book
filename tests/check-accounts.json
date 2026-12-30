@@ -1,5 +1,11 @@
 {
-  "hinweis": "Nur für lokale Prüfungen gegen data/check und den Immich-Nachbau",
-  "admin": { "username": "pruefer", "password": "pruefung-lokal-1" },
-  "second": { "username": "zweite", "password": "pruefung-lokal-2" }
+  "hinweis": "Nutzer des Immich-Nachbaus, nur für lokale Prüfungen",
+  "admin": {
+    "name": "Prüfer",
+    "admin": true
+  },
+  "second": {
+    "name": "Zweite",
+    "admin": false
+  }
 }

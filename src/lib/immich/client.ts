@@ -17,6 +17,7 @@ type Raw = {
     model?: string | null; lensModel?: string | null; fNumber?: number | null; exposureTime?: string | null; iso?: number | null; focalLength?: number | null;
   };
 };
+export type Login = { token: string; id: string; name: string; admin: boolean };
 type SearchPage = { assets: { items: Raw[]; nextPage: string | null; nextCursor?: string | null } };
 
 export function toPhoto(a: Raw): Photo {
@@ -50,7 +51,8 @@ export const toFace = (f: RawFace): Face => ({
 });
 
 export class ImmichClient {
-  constructor(private key: string, private base = env.immichUrl, private fetcher: typeof fetch = fetch) {}
+  /** `auth` ist ein API-Key, bei der Anmeldung kurz eine Immich-Sitzung oder noch nichts. */
+  constructor(private auth: string | { session: string } | null, private base = env.immichUrl, private fetcher: typeof fetch = fetch) {}
 
   async raw(path: string, init: RequestInit = {}): Promise<Response> {
     if (!this.base) throw new HttpError(503, "IMMICH_URL ist auf dem Server nicht gesetzt.", "immich_unconfigured");
@@ -58,7 +60,7 @@ export class ImmichClient {
     try {
       res = await this.fetcher(`${this.base}/api${path}`, {
         ...init,
-        headers: { ...init.headers, "x-api-key": this.key },
+        headers: { ...init.headers, ...(typeof this.auth === "string" ? { "x-api-key": this.auth } : this.auth ? { authorization: `Bearer ${this.auth.session}` } : {}) },
         signal: init.signal ?? AbortSignal.timeout(60_000),
       });
     } catch {
@@ -67,7 +69,7 @@ export class ImmichClient {
     if (res.ok) return res;
     const body = (await res.json().catch(() => ({}))) as { message?: unknown };
     const detail = String(body.message ?? "");
-    if (res.status === 401) throw new HttpError(422, "Immich lehnt den API-Key ab. Bitte in den Einstellungen prüfen.", "immich_key_invalid");
+    if (res.status === 401) throw new HttpError(422, "Immich lehnt den API-Key ab. Bitte neu anmelden.", "immich_key_invalid");
     if (res.status === 403) {
       const missing = /permission:?\s*([\w.]+)/i.exec(detail)?.[1];
       throw new HttpError(422, missing ? `Dem Immich-API-Key fehlt das Recht „${missing}“.` : "Der Immich-API-Key hat dafür keine Rechte.", "immich_permission");
@@ -82,14 +84,50 @@ export class ImmichClient {
     return (await res.json()) as T;
   }
 
-  /** Prüft Key, Rechte und Version, bevor der Key gespeichert wird. */
-  async verify(): Promise<{ name: string }> {
+  private async checkVersion() {
     const v = await this.json<{ major: number; minor: number }>("/server/version");
     if (v.major < 3 || (v.major === 3 && v.minor < 2)) throw new HttpError(422, `Immich ${v.major}.${v.minor} ist zu alt, benötigt wird mindestens 3.2.`, "immich_version");
+  }
+
+  /** Beginnt die Anmeldung und nennt die Adresse des Anbieters, den Immich nutzt. */
+  async startLogin(redirectUri: string, state: string, codeChallenge: string): Promise<string> {
+    await this.checkVersion();
+    if (!(await this.json<{ oauth: boolean }>("/server/features")).oauth) throw new HttpError(503, "In Immich ist die Anmeldung über OAuth nicht eingeschaltet.", "immich_oauth_off");
+    const { url } = await this.json<{ url: string }>("/oauth/authorize", { redirectUri, state, codeChallenge }).catch((e: unknown) => {
+      if (e instanceof HttpError && e.code === "immich_error") throw new HttpError(502, "Immich kann die Anmeldung nicht starten. Vermutlich erreicht der Immich-Server den Anmeldedienst nicht.", "immich_oauth_failed");
+      throw e;
+    });
+    if (!/^https?:$/.test(new URL(url).protocol)) throw new HttpError(502, "Immich nennt eine ungültige Anmeldeadresse.", "immich_oauth_failed");
+    return url;
+  }
+
+  /** Lässt Immich die Rückkehr vom Anbieter prüfen. `url` ist die vollständige Rücksprungadresse samt Code. */
+  async finishLogin(url: string, state: string, codeVerifier: string): Promise<Login> {
+    const r = await this.json<{ accessToken: string; userId: string; name: string | null; userEmail: string; isAdmin: boolean }>("/oauth/callback", { url, state, codeVerifier });
+    if (!r.accessToken || !r.userId) throw new HttpError(502, "Immich hat die Anmeldung nicht bestätigt.", "immich_error");
+    return { token: r.accessToken, id: r.userId, name: r.name || r.userEmail, admin: r.isAdmin === true };
+  }
+
+  /** Legt mit der Immich-Sitzung den API-Key an, nur mit den nötigen Leserechten. */
+  async createKey(): Promise<string> {
+    return (await this.json<{ secret: string }>("/api-keys", { name: "Fotobuch", permissions: REQUIRED_PERMISSIONS })).secret;
+  }
+
+  async logout(): Promise<void> {
+    await this.raw("/auth/logout", { method: "POST" });
+  }
+
+  async me(): Promise<{ id: string; name: string | null }> {
+    return this.json("/users/me");
+  }
+
+  /** Prüft Version, Key und Rechte und nennt den Besitzer des Keys. */
+  async verify(): Promise<{ id: string }> {
+    await this.checkVersion();
     const { permissions } = await this.json<{ permissions: string[] }>("/api-keys/me");
     const missing = permissions.includes("all") ? [] : REQUIRED_PERMISSIONS.filter((p) => !permissions.includes(p));
     if (missing.length) throw new HttpError(422, `Dem API-Key fehlen Rechte: ${missing.join(", ")}.`, "immich_permission");
-    return { name: (await this.json<{ name: string }>("/users/me")).name };
+    return { id: (await this.me()).id };
   }
 
   async features(): Promise<Features> {

@@ -4,22 +4,15 @@ import { expect, test } from "@playwright/test";
 import sharp from "sharp";
 import { close, inspect } from "../check-pdf";
 import { connect } from "../mcp-client";
-import { accounts, CLAUDE_KEY, KEY, load, photoId, put, saved, textEl, watch } from "../e2e/helpers";
+import { CLAUDE_KEY, load, login, photoId, put, saved, textEl, watch } from "../e2e/helpers";
 
 const ICC = process.env.TEST_ICC || "/Library/ColorSync/Profiles/ISOcoated_v2_300_eci.icc";
 
 test("M7: Anmeldung, Album, Auto-Layout, Claude, Nacharbeit, CMYK-Export, Neustart, Konto löschen", async ({ page, browser }) => {
   test.skip(!existsSync(ICC), "Kein CMYK-Profil auf diesem Rechner");
   const bad = watch(page);
-  await page.goto("/");
-  await page.getByLabel("Benutzername").fill(accounts.admin.username);
-  await page.getByLabel(/Passwort/).fill(accounts.admin.password);
-  await page.getByRole("button", { name: "Konto anlegen" }).click();
-  await expect(page.getByRole("heading", { name: "Meine Bücher" })).toBeVisible();
-
+  await login(page);
   await page.goto("/settings");
-  await page.getByLabel("API-Key").fill(KEY);
-  await page.getByRole("button", { name: "Prüfen und speichern" }).click();
   await expect(page.getByText("Verbunden mit")).toBeVisible();
   await page.locator('input[accept=".icc,.icm"]').setInputFiles(ICC);
   await expect(page.getByRole("button", { name: "Entfernen" })).toBeVisible();
@@ -117,16 +110,9 @@ test("M7: Anmeldung, Album, Auto-Layout, Claude, Nacharbeit, CMYK-Export, Neusta
   expect(await load(page, id)).toEqual(stored);
 
   // Gelöschtes Konto: Sitzung endet sofort
-  await page.goto("/settings");
-  await page.getByLabel("Benutzername").fill(accounts.second.username);
-  await page.getByLabel(/Passwort/).fill(accounts.second.password);
-  await page.getByRole("button", { name: "Nutzer anlegen" }).click();
   const b = await (await browser.newContext()).newPage();
-  await b.goto("/login");
-  await b.getByLabel("Benutzername").fill(accounts.second.username);
-  await b.getByLabel(/Passwort/).fill(accounts.second.password);
-  await b.getByRole("button", { name: "Anmelden" }).click();
-  await expect(b.getByRole("heading", { name: "Meine Bücher" })).toBeVisible();
+  await login(b, "second");
+  await page.goto("/settings");
   await page.locator("summary", { hasText: "Löschen" }).click();
   await page.getByRole("button", { name: "Endgültig löschen" }).click();
   await expect(page.locator("summary", { hasText: "Löschen" })).toHaveCount(0);

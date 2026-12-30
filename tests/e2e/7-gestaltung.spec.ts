@@ -3,14 +3,13 @@ import { expect, test } from "@playwright/test";
 import { STYLES } from "../../src/lib/design/styles";
 import { inspect } from "../check-pdf";
 import { connect } from "../mcp-client";
-import { createBook, difference, exportPdf, KEY, load, login, open, photoEl, photoId, put, raster, saved, shotPage, textEl, watch, withAssets } from "./helpers";
+import { createBook, difference, exportPdf, load, login, open, photoEl, photoId, put, raster, saved, shotPage, textEl, watch, withAssets } from "./helpers";
 
 const ICC = process.env.TEST_ICC || "/Library/ColorSync/Profiles/ISOcoated_v2_300_eci.icc";
 const BASE = "http://localhost:3101";
 const ISLAND = STYLES.find((s) => s.value.id === "inselzeit")!.value;
 test.beforeEach(async ({ page }) => {
   await login(page);
-  await page.request.put("/api/immich/key", { data: { key: KEY } });
 });
 
 test("M9: Buchstil, Gestaltung, Ornament, Form, Sofortbild und eigene Grafik im Editor", async ({ page }) => {
