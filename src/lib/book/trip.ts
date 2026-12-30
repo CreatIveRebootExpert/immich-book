@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FRAMES } from "../design/frames";
 import { overSea, type World } from "../geo/world";
 import type { Asset } from "./types";
 
@@ -32,6 +33,8 @@ export const tripSchema = z.object({
   icons: z.boolean().default(false),
   /** Seite mit der Reiseroute hinter dem Titel */
   route: z.boolean().default(false),
+  /** Rahmen der Karte auf dieser Seite; ohne Angabe passend zum Buchstil */
+  frame: z.enum([...FRAMES, "none"]).optional(),
 });
 export type Trip = z.infer<typeof tripSchema>;
 

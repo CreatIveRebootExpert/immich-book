@@ -4,6 +4,7 @@ import { NO_EFFECTS, PHOTO_DEFAULTS, TEXT_DEFAULTS } from "@/lib/book/schema";
 import type { Asset, Background, BookStyle, Element, OrnamentElement, PhotoElement, ShapeElement, TextElement, TextRole } from "@/lib/book/types";
 import { emptyPage } from "@/lib/book/presets";
 import { captionStyle, restyle, roleText, styleFonts, styleTexts } from "@/lib/design/apply";
+import { frameInsets, makeFrame, type FrameKind } from "@/lib/design/frames";
 import { designPages, placeDesign, type Design, type DesignTexts } from "@/lib/design/layouts";
 import { artOf, type Art } from "@/lib/design/ornaments";
 import { textsOf } from "@/lib/book/parts";
@@ -184,8 +185,8 @@ export function applyTemplateToPage(template: Template) {
     if (e.type !== "photo") return e;
     if (e.assetId?.startsWith("leer-")) return { ...e, assetId: null, crop: { cx: 0.5, cy: 0.5, zoom: 1 } };
     const from = pool.splice(pool.findIndex((o) => o.assetId === e.assetId), 1)[0];
-    const kept = { ...e, effects: from.effects, radius: from.radius, border: from.border, polaroid: from.polaroid, caption: from.caption, shadow: from.shadow };
-    return from.polaroid ? { ...kept, crop: smartCrop(assets[from.assetId!], pictureRect(kept)) } : kept;
+    const kept = { ...e, effects: from.effects, radius: from.radius, border: from.border, polaroid: from.polaroid, frame: from.frame, caption: from.caption, shadow: from.shadow };
+    return from.polaroid || from.frame ? { ...kept, crop: smartCrop(assets[from.assetId!], pictureRect(kept)) } : kept;
   });
   const s = slots(template, safeRect(pagePrint(doc.print, page), pageSide(page)), doc.print.minGap, list.map((p) => p.width / p.height));
   s.texts.forEach((t, i) => {
@@ -235,7 +236,7 @@ export const toggleLock = () => change((d) => { const p = d.pages[get().page]; p
 export const addShape = (shape: ShapeElement["shape"]) => {
   const { colors } = get().doc.style;
   const size = shape === "line" ? { w: 40, h: 2 } : { w: 40, h: 40 };
-  insert({ ...centered(size.w, size.h), id: makeId(), type: "shape", shape, rotation: 0, opacity: 1, across: "no", fill: shape === "line" ? null : colors.ornament, stroke: colors.accent, strokeWidth: shape === "line" ? 0.3 : 0, dashed: false, radius: 0 });
+  insert({ ...centered(size.w, size.h), id: makeId(), type: "shape", shape, rotation: 0, opacity: 1, across: "no", fill: shape === "line" ? null : colors.ornament, stroke: colors.accent, strokeWidth: shape === "line" ? 0.3 : 0, dashed: false, radius: 0, frame: null });
 };
 export function addOrnament(ornament: string, art: Art | null = null) {
   const size = artOf({ ornament, art });
@@ -244,17 +245,32 @@ export function addOrnament(ornament: string, art: Art | null = null) {
   const r = centered(Math.max(1, r2(size.w * k)), Math.max(1, r2(size.h * k)));
   insert({ ...r, x: r2(r.x), y: r2(r.y), id: makeId(), type: "ornament", ornament, art, rotation: 0, opacity: 1, across: "no", color: get().doc.style.colors.ornament, flip: false } satisfies OrnamentElement);
 }
-export const setPolaroid = (id: string, on: boolean) => edit([id], (e) => {
+/** Rahmen eines Fotos: Sofortbild, Schmuckrahmen oder keiner; der Ausschnitt richtet sich an der neuen Bildfläche aus. */
+export const setFrame = (id: string, kind: FrameKind | "polaroid" | "none") => edit([id], (e) => {
   if (e.type !== "photo") return;
-  e.polaroid = on ? { side: r2(e.w * 0.05), bottom: r2(e.w * 0.2), color: "#ffffff" } : null;
-  if (on && !e.shadow) e.shadow = 0.4;
-  if (on && !e.caption) e.caption = { text: "", ...captionStyle(get().doc.style) };
+  const { style } = get().doc, plain = !e.polaroid && !e.frame;
+  e.polaroid = kind === "polaroid" ? { side: r2(e.w * 0.05), bottom: r2(e.w * 0.2), color: "#ffffff" } : null;
+  e.frame = kind === "polaroid" || kind === "none" ? null : makeFrame(style, kind, e);
+  if (plain && kind !== "none" && !e.shadow) e.shadow = 0.4;
+  if (e.polaroid && !e.caption) e.caption = { text: "", ...captionStyle(style) };
   const asset = e.assetId ? get().assets[e.assetId] : undefined;
   if (asset) e.crop = smartCrop(asset, pictureRect(e));
 });
+/** Rahmen eines Rechtecks. Die Öffnung bleibt an ihrem Platz, damit ein neuer Rahmen weiter um die Karte passt. */
+export const setShapeFrame = (id: string, kind: FrameKind | "none") => edit([id], (e) => {
+  if (e.type !== "shape" || e.shape !== "rect") return;
+  const hole = pictureRect(e);
+  e.frame = kind === "none" ? null : makeFrame(get().doc.style, kind, hole);
+  const i = e.frame ? frameInsets({ w: 1e4, h: 1e4 }, e.frame) : { x: 0, y: 0 };
+  Object.assign(e, { x: r2(hole.x - i.x), y: r2(hole.y - i.y), w: r2(hole.w + 2 * i.x), h: r2(hole.h + 2 * i.y) });
+});
+export function addBorder(kind: FrameKind) {
+  const w = r2(Math.min(120, here().width * 0.6)), size = { w, h: r2(w * 0.75) }, frame = makeFrame(get().doc.style, kind, size);
+  insert({ ...centered(size.w, size.h), id: makeId(), type: "shape", shape: "rect", rotation: 0, opacity: 1, across: "no", fill: null, stroke: frame.color, strokeWidth: 0, dashed: false, radius: 0, frame });
+}
 
 /** Baut Seite oder Doppelseite neu; vorhandene Fotos und Texte ziehen in die Gestaltung um. */
-export async function applyDesign(design: Design) {
+export async function applyDesign(design: Design, frame?: FrameKind) {
   await ensureFonts(styleFonts(get().doc.style));
   const { doc, page, assets } = get();
   const at = designPages(design, doc.pages.length, page, !!doc.print.cover);
@@ -276,7 +292,7 @@ export async function applyDesign(design: Design) {
     const free = wish.find((r) => design.texts.includes(r) && !texts[r]);
     if (free) texts[free] = t.text; else lost.push(t);
   }
-  const { pages } = placeDesign(doc, page, { design, photos: photos.map((e) => assets[e.assetId!]), texts, makeId, metrics: browserMetrics, samples: true });
+  const { pages } = placeDesign(doc, page, { design, photos: photos.map((e) => assets[e.assetId!]), texts, frame, makeId, metrics: browserMetrics, samples: true });
   const pool = [...photos];
   const next = pages.map((p, i) => (!at.includes(i) ? p : {
     ...p, elements: [

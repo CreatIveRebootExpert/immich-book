@@ -15,6 +15,7 @@ import type { Book, Element, Page, PhotoElement } from "../book/types";
 import { db } from "../db";
 import { styleFonts } from "../design/apply";
 import { DESIGNS } from "../design/layouts";
+import { FRAME_KINDS, FRAMES } from "../design/frames";
 import { ORNAMENTS } from "../design/ornaments";
 import { STYLES } from "../design/styles";
 import { env } from "../env";
@@ -156,7 +157,7 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
     return text({
       gestaltungen: DESIGNS.map((d) => ({ design: d.id, name: d.name, wirkung: d.hint, doppelseite: d.spread, fotos: d.photos, texte: d.texts })),
       stile: STYLES.map((s) => ({ name: s.name, ...s.value })), ornamente: Object.entries(ORNAMENTS).map(([ornament, a]) => ({ ornament, name: a.name, breite_zu_hoehe: Math.round((a.w / a.h) * 100) / 100 })),
-      vorlagen: templateList(), hintergruende: backgroundList(), muster: PATTERNS, schriften: FONTS.map((f) => ({ name: f.family, art: f.kind, fett: f.bold, kursiv: f.italic })), eigene_schriften: fonts.map((f) => f.family), formate: FORMATS, standarddruck: DEFAULT_PRINT, druckvorlagen: PRINT_TEMPLATES.map((t) => ({ name: t.name, hinweis: t.note, farbprofil: t.profileName, settings: t.value })), farbprofile: icc,
+      rahmen: FRAMES.map((kind) => ({ kind, name: FRAME_KINDS[kind].name })), vorlagen: templateList(), hintergruende: backgroundList(), muster: PATTERNS, schriften: FONTS.map((f) => ({ name: f.family, art: f.kind, fett: f.bold, kursiv: f.italic })), eigene_schriften: fonts.map((f) => f.family), formate: FORMATS, standarddruck: DEFAULT_PRINT, druckvorlagen: PRINT_TEMPLATES.map((t) => ({ name: t.name, hinweis: t.note, farbprofil: t.profileName, settings: t.value })), farbprofile: icc,
     });
   });
 
@@ -229,7 +230,7 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
     return { book: { ...r.book, assets: { ...o.book.assets, ...Object.fromEntries(photos.map((p) => [p.id, p])) } }, info };
   })));
 
-  add("write", "edit_elements", "Elemente ändern", "Ändert, ergänzt oder entfernt einzelne Fotos, Texte, Formen und Ornamente, auch auf mehreren Seiten: Wortlaut, Schrift, Lage, Ausschnitt, Effekte, Sofortbild-Rahmen, Schatten, Ebene, Lauf über den Falz. Abstände hält hier niemand für dich ein, beachte die Hinweise in der Antwort.", { book, revision, ...editInput }, async (a) => text(await changeBook(agent, a.book, a.revision, async (o) => {
+  add("write", "edit_elements", "Elemente ändern", "Ändert, ergänzt oder entfernt einzelne Fotos, Texte, Formen und Ornamente, auch auf mehreren Seiten: Wortlaut, Schrift, Lage, Ausschnitt, Effekte, Sofortbild- und Schmuckrahmen, Schatten, Ebene, Lauf über den Falz. Abstände hält hier niemand für dich ein, beachte die Hinweise in der Antwort.", { book, revision, ...editInput }, async (a) => text(await changeBook(agent, a.book, a.revision, async (o) => {
     const items = [...a.change.map((c) => c.set), ...a.add];
     if (!o.privacy.names) noPlaceholder(...items.flatMap((s) => [s.text, s.caption?.text]));
     const keys = items.flatMap((s) => (s.photo ? [s.photo] : []));

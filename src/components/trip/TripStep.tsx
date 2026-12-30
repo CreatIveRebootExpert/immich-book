@@ -7,6 +7,9 @@ import { api } from "@/lib/fetcher";
 import type { PlaceHit } from "@/lib/immich/types";
 import { dateRange } from "@/lib/layout/chapters";
 import { useWebgl } from "../scene/support";
+import { FramePicker } from "../FramePicker";
+import { FRAME_KINDS, styleFrame } from "@/lib/design/frames";
+import type { BookStyle } from "@/lib/book/types";
 import { ModeIcon, ModePicker } from "./ModePicker";
 
 // maplibre braucht den Browser und wird nur in diesem Schritt geladen.
@@ -21,8 +24,8 @@ const toRadius = (v: number) => { const r = MIN_RADIUS * (MAX_RADIUS / MIN_RADIU
 const toStep = (r: number) => Math.round((STEPS * Math.log(r / MIN_RADIUS)) / Math.log(MAX_RADIUS / MIN_RADIUS));
 const distance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1 })} km`);
 
-export function TripStep({ plan, trip, onChange, titles, onTitle, pageOf }: {
-  plan: TripPlan; trip: Trip; onChange: (t: Trip) => void; titles: Record<string, string>; onTitle: (id: string, title: string) => void; pageOf: (id: string) => string | null;
+export function TripStep({ plan, trip, onChange, titles, onTitle, pageOf, style }: {
+  plan: TripPlan; trip: Trip; onChange: (t: Trip) => void; titles: Record<string, string>; onTitle: (id: string, title: string) => void; pageOf: (id: string) => string | null; /** Buchstil, nur für die Farben und den passenden Rahmen */ style: BookStyle;
 }) {
   const [active, setActive] = useState<Active | null>(null);
   const webgl = useWebgl();
@@ -77,6 +80,12 @@ export function TripStep({ plan, trip, onChange, titles, onTitle, pageOf }: {
         <legend className="label">Im gedruckten Buch</legend>
         <label className="flex items-center gap-2"><input type="checkbox" className="accent-accent" checked={trip.icons} onChange={(e) => onChange({ ...trip, icons: e.target.checked })} />Verkehrsmittel der Anreise auf der Kapitelseite</label>
         <label className="flex items-center gap-2"><input type="checkbox" className="accent-accent" checked={trip.route} onChange={(e) => onChange({ ...trip, route: e.target.checked })} />Eigene Seite mit der Reiseroute</label>
+        {trip.route && (
+          <div className="space-y-1 pt-2">
+            <p className="label">Rahmen der Karte</p>
+            <FramePicker label="Rahmen der Karte" value={trip.frame ?? "auto"} style={style} extra={[{ value: "auto", name: `Zum Stil: ${FRAME_KINDS[styleFrame(style)].name}`, art: styleFrame(style) }, { value: "none", name: "Ohne, ganze Seite", art: "none" }]} onPick={(v) => onChange({ ...trip, frame: v === "auto" ? undefined : v })} />
+          </div>
+        )}
       </fieldset>
       <ol className="space-y-2" aria-label="Kapitel">
         {plan.visits.map((v, i) => {

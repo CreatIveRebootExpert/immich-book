@@ -128,6 +128,10 @@ test("Assistent: macht aus den Fotospots einer Reise Kapitel, Verkehrsmittel und
   await expect(page.getByRole("list", { name: "Kapitel" }).getByRole("button", { name: "Strecke Nordseeküste nach Skagen: Schiff" })).toHaveCount(1);
   await page.getByRole("checkbox", { name: /Verkehrsmittel der Anreise/ }).check();
   await page.getByRole("checkbox", { name: /Reiseroute/ }).check();
+  const frames = page.getByRole("group", { name: "Rahmen der Karte" });
+  await expect(frames.getByRole("button", { name: /^Zum Stil/ })).toHaveAttribute("aria-pressed", "true");
+  await frames.getByRole("button", { name: "Alte Landkarte", exact: true }).click();
+  await page.screenshot({ path: "data/e2e/rahmen-assistent.png", fullPage: true });
   await expect(preview).toContainText("Reiseroute");
 
   // Zu wenige Seiten: kein stilles Zusammenlegen, sondern ein Hinweis mit Knopf.
@@ -151,6 +155,7 @@ test("Assistent: macht aus den Fotospots einer Reise Kapitel, Verkehrsmittel und
   expect(texts[1]).toEqual(expect.arrayContaining(["Unsere Route", "Nordseeküste", "Skagen"]));
   expect(icons[1]).toContain("transport-ship");
   expect(book.pages[1].elements.flatMap((e) => (e.type === "ornament" && e.art ? [e.art.name] : []))).toEqual(expect.arrayContaining(["Gewässer", "Wald", "Reiseroute"]));
+  expect(book.pages[1].elements.flatMap((e) => (e.type === "shape" && e.frame ? [e.frame.kind] : []))).toEqual(["scroll"]);
   const chapters = texts.map((t, i) => ({ t, i })).filter(({ t, i }) => i > 1 && t.some((x) => ["Nordseeküste", "Skagen", "Wieder am Meer"].includes(x)));
   expect(chapters).toHaveLength(4);
   expect(chapters.map(({ i }) => icons[i].length)).toEqual([0, 1, 1, 1]);

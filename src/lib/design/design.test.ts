@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { bleedRect, guestsOf, pageSide } from "../book/geometry";
+import { bleedRect, contains, guestsOf, pageSide, pictureRect, rescalePage } from "../book/geometry";
 import { DEFAULT_PRINT, newBook } from "../book/presets";
 import { artSchema, bookSchema, NO_EFFECTS, PHOTO_DEFAULTS, TEXT_DEFAULTS } from "../book/schema";
 import type { Asset, Book, TextElement } from "../book/types";
@@ -11,7 +11,9 @@ import { metricsFrom } from "../fonts/metrics";
 import { toSvgString } from "../render/nodes";
 import { pageNodes } from "../render/page";
 import { layoutText, type Metrics } from "../render/text";
+import { frameNodes } from "../render/frames";
 import { restyle, roleProps } from "./apply";
+import { frameColors, frameInsets, FRAMES, makeFrame, styleFrame, type FrameKind } from "./frames";
 import { DESIGNS, designPages, placeDesign } from "./layouts";
 import { ORNAMENTS } from "./ornaments";
 import { sizedStyle, STYLES } from "./styles";
@@ -30,13 +32,14 @@ const TEXTS = { overline: "3. – 23. September 2026", title: "Inselhüpfen", su
 const FORMATS = [[210, 210], [297, 210], [210, 297], [148, 148], [420, 297]];
 
 describe("Gestaltungen", () => {
-  it("bestehen in jedem Stil und Format die Druckprüfung, und jeder Text passt", () => {
+  it.each([undefined, ...FRAMES])("bestehen in jedem Stil und Format die Druckprüfung, und jeder Text passt (Rahmen: %s)", (frame?: FrameKind) => {
     for (const { value } of STYLES) for (const [width, height] of FORMATS) for (const d of DESIGNS) for (const index of d.spread ? [1] : [1, 2]) {
       const print = { ...DEFAULT_PRINT, width, height };
       const photos = Array.from({ length: d.photos }, (_, i) => asset(i));
       const base = { ...newBook(print, 6, makeId), style: sizedStyle(value, print) };
       const texts = Object.fromEntries(d.texts.map((t) => [t, TEXTS[t]]));
-      const r = placeDesign(base, index, { design: d, photos, texts, makeId, metrics });
+      const r = placeDesign(base, index, { design: d, photos, texts, frame, makeId, metrics });
+      if (frame) expect(r.pages.flatMap((p) => p.elements).filter((e) => e.type === "photo" && e.polaroid)).toEqual([]);
       const book: Book = bookSchema.parse({ ...base, pages: r.pages, assets: Object.fromEntries(photos.map((p) => [p.id, p])) });
       const at = `${value.id} ${width}x${height} ${d.id} Seite ${index + 1}`;
       expect(r.tight, at).toEqual([]);
@@ -44,6 +47,34 @@ describe("Gestaltungen", () => {
       const issues = preflight(book, metrics).filter((i) => i.page !== null && used.has(i.page) && !["low-dpi", "dpi"].includes(i.code));
       expect(issues.map((i) => `${i.code}: ${i.message}`), at).toEqual([]);
     }
+  });
+});
+describe("Schmuckrahmen", () => {
+  const style = (id: string) => STYLES.find((s) => s.value.id === id)!.value;
+  const photo = (kind: FrameKind, w: number, h: number, s = STYLES[0].value) => ({ ...PHOTO_DEFAULTS, id: "f", type: "photo" as const, x: 10, y: 20, w, h, assetId: null, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: NO_EFFECTS, frame: makeFrame(s, kind, { w, h }) });
+  it("passen zum Leitmotiv, auch bei angepasstem Stil", () => {
+    expect(STYLES.map((s) => styleFrame(s.value))).toEqual(["line", "scroll", "corners", "wood", "rope", "deco"]);
+    expect(styleFrame({ ...style("inselzeit"), ornament: "compass" })).toBe("line");
+  });
+  it("lassen in jeder Größe ein Bild übrig und zeichnen nur gültige Zahlen und Farben", () => {
+    for (const kind of FRAMES) for (const { value } of STYLES) for (const [w, h] of [[1, 1], [3, 200], [200, 3], [90, 60], [400, 280]]) {
+      const el = photo(kind, w, h, value), pic = pictureRect(el), at = `${kind} ${w}x${h}`;
+      expect(pic.w, at).toBeGreaterThan(w * 0.19); expect(pic.h, at).toBeGreaterThan(h * 0.19);
+      expect(contains(el, pic), at).toBe(true);
+      const svg = frameNodes(el, el.frame, "x", true).map(toSvgString).join("");
+      expect(svg, at).not.toMatch(/NaN|Infinity|undefined|#[0-9a-f]*[^0-9a-f"][0-9a-f]*" /);
+      expect(svg.length, at).toBeLessThan(250_000);
+      expect(frameNodes(el, el.frame, "x", true).map(toSvgString).join(""), at).toBe(svg);
+    }
+  });
+  it("wachsen mit dem Format und wechseln die Farben mit dem Stil, nicht aber eigene", () => {
+    const page = { ...newBook(DEFAULT_PRINT, 2, makeId).pages[0], elements: [photo("wood", 80, 60, style("waldpfad")), { ...photo("rope", 80, 60), frame: { ...makeFrame(style("waldpfad"), "rope", { w: 80, h: 60 }), color: "#123456" } }] };
+    const [next] = restyle([page], style("waldpfad"), style("abendrot"), metrics);
+    expect(next.elements[0]).toMatchObject({ frame: { kind: "wood", ...frameColors(style("abendrot"), "wood") } });
+    expect(next.elements[1]).toMatchObject({ frame: { kind: "rope", color: "#123456" } });
+    const small = rescalePage(page, DEFAULT_PRINT, { ...DEFAULT_PRINT, width: DEFAULT_PRINT.width / 2, height: DEFAULT_PRINT.height / 2 });
+    expect((small.elements[0] as typeof page.elements[0]).frame.width).toBeCloseTo(page.elements[0].frame.width / 2);
+    expect(frameInsets({ w: 80, h: 60 }, { kind: "scroll", width: 2 })).toEqual({ width: 2, x: 3.4, y: 5 });
   });
 });
 describe("Buchstil", () => {

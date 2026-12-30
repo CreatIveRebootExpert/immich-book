@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { describeChapter } from "../ai/plan";
 import { restyle } from "../design/apply";
+import { FRAMES, styleFrame } from "../design/frames";
 import { landColors, LANDS } from "../design/landscape";
 import { designById } from "../design/layouts";
 import { sizedStyle, STYLES } from "../design/styles";
@@ -14,7 +15,8 @@ import { DEFAULT_PRINT } from "./presets";
 import { bookSchema } from "./schema";
 import { composeBook, fixedTitles, setupSchema, styledBook, TooFewPages, tripOf, tripPages, type Setup } from "./setup";
 import { suggestPlaces, findSpots, type Trip } from "./trip";
-import type { Asset, Element, PrintSettings } from "./types";
+import { bleedRect, contains, overlaps, pictureRect, safeRect } from "./geometry";
+import type { Asset, Element, PrintSettings, ShapeElement } from "./types";
 
 const cache = new Map<string, Metrics>();
 const metrics = (f: string, b: boolean, i: boolean) => {
@@ -91,6 +93,31 @@ describe("Karte auf der Routenseite", () => {
     expect(icons(els)).toEqual(["transport-ship"]);
     expect(JSON.stringify(r.book)).not.toMatch(/"gps"|55\.45|"links"/);
     expect(JSON.stringify(els).length).toBeLessThan(150_000);
+  });
+});
+
+describe("Rahmen der Karte", () => {
+  const photos = album(TOUR);
+  const intro = (style: number, frame?: Trip["frame"]) => { const r = compose(photos, setup(photos, { route: true, icons: true, frame }), 16, DEFAULT_PRINT, STYLES[style].value); return r.pages[r.intro!].elements; };
+  const border = (els: Element[]) => els.find((e) => e.type === "shape" && e.frame);
+  it("folgt dem Buchstil, lässt sich wählen und fasst Karte, Route und Namen ein", () => {
+    STYLES.forEach((s, i) => expect(border(intro(i)), s.value.id).toMatchObject({ frame: { kind: styleFrame(s.value) } }));
+    for (const frame of FRAMES) {
+      const els = intro(0, frame), b = border(els)!, hole = pictureRect(b as ShapeElement);
+      expect(b, frame).toMatchObject({ frame: { kind: frame } });
+      expect(contains(safeRect(DEFAULT_PRINT, "left"), b) || contains(safeRect(DEFAULT_PRINT, "right"), b), frame).toBe(true);
+      for (const e of els) {
+        const map = e.type === "ornament" && ["Gewässer", "Wald"].includes(e.art?.name ?? "");
+        if (map) expect(contains(e, hole) && contains(b, e), `${frame} ${e.art!.name}`).toBe(true);
+        else if ((e.type === "ornament" && !e.art) || (e.type === "text" && ["Husum", "Skagen", "Oslo"].includes(e.text))) expect(contains(hole, e), `${frame} ${e.type}`).toBe(true);
+        else if (e.type === "text") expect(overlaps(e, b), `${frame} ${e.text}`).toBe(false);
+      }
+    }
+  });
+  it("lässt sich weglassen, dann füllt die Karte die ganze Seite", () => {
+    const els = intro(1, "none"), sea = els.find((e) => e.type === "ornament" && e.art?.name === "Gewässer")!;
+    expect(border(els)).toBeUndefined();
+    expect(contains(sea, bleedRect(DEFAULT_PRINT))).toBe(true);
   });
 });
 

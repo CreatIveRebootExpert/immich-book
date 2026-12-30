@@ -346,7 +346,7 @@ export function BookWizard({ icc, fonts, aiReady, format }: { icc: { id: string;
                     : <><p>Dafür braucht es mindestens {needed} Seiten, gewählt sind {pages}.</p><button type="button" className="btn" onClick={() => setOwnPages(needed)}>{needed} Seiten nehmen</button></>}
                 </div>
               )}
-              {plan && trip && <TripStep plan={plan} trip={trip} onChange={setTrip} titles={chapterTitles} onTitle={setTitleOf} pageOf={(id) => { const c = tooFew ? null : preview?.chapters.find((x) => x.id === id); return c ? pageLabel(print, c.page) : null; }} />}
+              {plan && trip && <TripStep style={base} plan={plan} trip={trip} onChange={setTrip} titles={chapterTitles} onTitle={setTitleOf} pageOf={(id) => { const c = tooFew ? null : preview?.chapters.find((x) => x.id === id); return c ? pageLabel(print, c.page) : null; }} />}
               {mode === "smart" && preview && !preview.chapters.length && <p className="text-muted">Keine Kapitel: Die Fotos hängen zeitlich zusammen oder das Buch hat dafür zu wenige Seiten.</p>}
               {mode === "smart" && !!preview?.chapters.length && (
                 <ul className="space-y-2">

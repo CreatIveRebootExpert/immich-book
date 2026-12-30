@@ -1,3 +1,4 @@
+import { frameInsets } from "../design/frames";
 import type { Asset, BookStyle, Crop, Element, Face, Page, PhotoElement, PrintSettings } from "./types";
 
 export const MM_PER_INCH = 25.4;
@@ -76,10 +77,11 @@ export function cropRect(asset: { width: number; height: number }, frame: { w: n
   return { x: clamp(crop.cx - w / 2, 0, 1 - w), y: clamp(crop.cy - h / 2, 0, 1 - h), w, h };
 }
 
-type Framed = Rect & { polaroid?: PhotoElement["polaroid"] };
-/** Fläche des eigentlichen Bildes; beim Sofortbild liegt sie innerhalb des Papierrands. */
+type Framed = Rect & { polaroid?: PhotoElement["polaroid"]; frame?: PhotoElement["frame"] };
+/** Fläche des eigentlichen Bildes; bei Sofortbild und Schmuckrahmen liegt sie innerhalb des Rands. */
 export function pictureRect(el: Framed): Rect {
   const p = el.polaroid;
+  if (!p && el.frame) { const i = frameInsets(el, el.frame); return { x: el.x + i.x, y: el.y + i.y, w: el.w - 2 * i.x, h: el.h - 2 * i.y }; }
   if (!p) return { x: el.x, y: el.y, w: el.w, h: el.h };
   // Auch in winzigen Rahmen bleibt ein Bild übrig.
   const k = Math.min(1, (el.w * 0.8) / (2 * p.side || 1), (el.h * 0.8) / (p.side + p.bottom || 1));
@@ -121,6 +123,7 @@ export function rescalePage(page: Page, from: PrintSettings, to: PrintSettings):
     if (next.type === "text") next.sizePt = scalePt(next.sizePt, k);
     if (next.type === "shape") { next.strokeWidth = Math.min(50, next.strokeWidth * k); next.radius = Math.min(500, next.radius * k); }
     if (next.type === "photo" && next.polaroid) next.polaroid = { ...next.polaroid, side: Math.min(50, next.polaroid.side * k), bottom: Math.min(100, next.polaroid.bottom * k) };
+    if ((next.type === "photo" || next.type === "shape") && next.frame) next.frame = { ...next.frame, width: Math.min(50, Math.max(0.2, next.frame.width * k)) };
     if (next.type === "photo" && next.caption) next.caption = { ...next.caption, sizePt: scalePt(next.caption.sizePt, k) };
     return next;
   };

@@ -9,7 +9,7 @@ import { layoutText, type GetMetrics } from "../render/text";
 export type Issue = { level: "error" | "warn"; code: string; page: number | null; elementId?: string; message: string };
 
 /** Prüft das Buch gegen seine Druckvorgaben. Fehler sperren den Export nicht, müssen aber bestätigt werden. */
-const loose = (e: PhotoElement) => !!e.polaroid && e.rotation !== 0;
+const loose = (e: PhotoElement) => (!!e.polaroid || !!e.frame) && e.rotation !== 0;
 
 export function preflight(book: Book, metrics: GetMetrics): Issue[] {
   const { print: whole } = book;
@@ -83,7 +83,7 @@ export function preflight(book: Book, metrics: GetMetrics): Issue[] {
       for (let j = i + 1; j < photos.length; j++) {
         const a = bounds(photos[i]);
         const b = bounds(photos[j]);
-        // Überlappung und schräg gestreute Sofortbilder sind Gestaltung, ein zu schmaler Spalt ist meist ein Versehen.
+        // Überlappung und schräg gestreute Fotos im Rahmen sind Gestaltung, ein zu schmaler Spalt ist meist ein Versehen.
         if (loose(photos[i]) || loose(photos[j])) continue;
         if (!overlaps(a, b) && distance(a, b) < print.minGap - 0.05) add("warn", "gap", `Zwei Fotos haben weniger als ${print.minGap} mm Abstand.`, photos[j].id);
       }

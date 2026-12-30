@@ -88,7 +88,7 @@ export function composeBook(o: { book: Book; photos: Asset[]; title: string; set
   }
   const chapters = plan ? plan.visits.map((v, i): Group => ({ id: v.id, title: v.stop.name, photos: v.photos, icon: trip!.icons && i ? plan.legs[i - 1].mode : undefined })) : o.setup.chapters !== "blank";
   const { print, style } = o.book;
-  const intro = plan && hasRoute(trip!, plan) ? (index: number) => routePage({ plan, world: o.world, print: pagePrint(print, index), side: pageSide(index), style, metrics: o.metrics, makeId: o.makeId }) : undefined;
+  const intro = plan && hasRoute(trip!, plan) ? (index: number) => routePage({ plan, world: o.world, frame: trip!.frame, print: pagePrint(print, index), side: pageSide(index), style, metrics: o.metrics, makeId: o.makeId }) : undefined;
   const r = arrangeBook({ pages: o.book.pages, photos, print: o.book.print, style: o.book.style, title: o.title, chapters, intro, variety: o.setup.variety, cover: o.setup.cover, texts, metrics: o.metrics, makeId: o.makeId });
   const used = new Set(r.pages.flatMap((p) => p.elements.flatMap((e) => (e.type === "photo" ? [e.assetId] : []))));
   const assets = { ...o.book.assets, ...Object.fromEntries(photos.filter((p) => used.has(p.id)).map(({ gps, ...p }) => { void gps; return [p.id, p]; })) };

@@ -71,6 +71,11 @@ describe("Werkzeuge für Agenten", () => {
     expect(add({ type: "photo", photo: "1", polaroid: {}, caption: { text: "Hallo" } })).toMatchObject({ polaroid: { side: 3, bottom: 12 }, caption: { text: "Hallo", font: expect.any(String) } });
     expect(add({ type: "shape", shape: "line" })).toMatchObject({ shape: "line", fill: null });
     expect(add({ type: "ornament", svg: '<svg viewBox="0 0 10 10"><path d="M0 0h10v10z"/></svg>' })).toMatchObject({ ornament: "own", art: { w: 10 } });
+    expect(add({ type: "photo", photo: "1", frame: {} })).toMatchObject({ polaroid: null, frame: { kind: "line", width: 1.8 } });
+    expect(add({ type: "shape", shape: "rect", frame: { kind: "scroll", width: 4 } })).toMatchObject({ frame: { kind: "scroll", width: 4, paper: expect.any(String) } });
+    expect(() => add({ type: "shape", shape: "ellipse", frame: { kind: "wood" } })).toThrow("nur bei der Form rect");
+    expect(() => add({ type: "photo", photo: "1", frame: {}, polaroid: {} })).toThrow("nur einen Rahmen");
+    expect(() => add({ type: "text", text: "x", frame: {} })).toThrow("gibt es beim Typ");
     expect(() => add({ type: "shape", shape: "rect", text: "x" })).toThrow("gibt es beim Typ");
     expect(() => add({ type: "photo", photo: "1", caption: { text: "x" } })).toThrow("Sofortbild");
     expect(() => add({ type: "ornament", ornament: "nix" })).toThrow("gibt es nicht");

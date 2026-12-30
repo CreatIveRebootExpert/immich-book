@@ -230,6 +230,7 @@ Belege: `accounts.test.ts`, `client.test.ts`, `1-konten-immich.spec.ts`, `ablauf
 - [x] Punkte und Sammelspots lassen sich unabhängig vom Radius verknüpfen, auf der Karte und in der Liste
 - [x] Routenseite mit Karte im Buchstil, benannt sind nur die Sammelspots
 - [x] Meer, Wiese, Wald, Wüste, Gebirge und Eis in Landschaftsfarben im Ton des Buchstils, auch nach einem Stilwechsel; nahe Ausschnitte mit Tälern und Gipfeln aus Satellitendaten
+- [x] Karte der Routenseite in einem Rahmen passend zum Buchstil, wählbar oder ohne; sieben Schmuckrahmen auch für Fotos und Flächen, darunter eine alte ausgerollte Landkarte
 - [ ] Schätzung und Vorschläge passen zu eigenen Reisen (Sichtprüfung mit echtem Immich)
 
 Belege: `trip.test.ts`, `setup.test.ts`, `world.test.ts`, `cover.test.ts`, `client.test.ts`, `9-assistent.spec.ts`; Sichtprüfung der Karte per Bildschirmfoto mit dem echten Kartenstil und dem Test-Immich.

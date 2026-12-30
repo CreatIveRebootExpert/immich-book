@@ -4,6 +4,7 @@ import type { Asset, Background, BookStyle, Element, OrnamentElement, Page, Phot
 import { smartCrop } from "../layout/solver";
 import { FALLBACK, layoutText, type GetMetrics } from "../render/text";
 import { captionStyle, roleText } from "./apply";
+import { makeFrame, styleFrame, type FrameKind } from "./frames";
 import type { TravelMode } from "../book/trip";
 import { ORNAMENTS } from "./ornaments";
 import { transportId } from "./transport";
@@ -14,6 +15,9 @@ type Side2 = { side: Side; elements: Element[] };
 type Sheet = {
   W: number; H: number; safe: Rect; full: Rect; /** Maßstab gegenüber 21 cm */ k: number;
   photo(r: Rect, more?: Partial<PhotoElement>): void;
+  /** Foto im Schmuckrahmen, ohne eigene Wahl in dem des Buchstils */
+  framed(r: Rect): void;
+  /** Sofortbild oder, falls gewählt, ein Schmuckrahmen mit dem Bildtext darunter */
   polaroid(cx: number, cy: number, w: number, rotation: number, caption?: string, ratio?: number): void;
   /** Setzt Texte untereinander und liefert die Unterkante */
   stack(r: Rect, align: "left" | "center" | "right", items: ("overline" | "title" | "subtitle" | "body" | "caption" | "rule" | "icon")[], valign?: "top" | "middle" | "bottom", /** vergrößert die Schrift, für Titelseiten */ scale?: number): number;
@@ -55,6 +59,12 @@ export const DESIGNS: Design[] = [
       const w = p.safe.w * 0.8, h = Math.min(w * 0.72, p.H * 0.6), y = p.H * 0.42 - h / 2;
       p.photo({ x: p.safe.x + (p.safe.w - w) / 2, y, w, h });
       p.stack({ x: p.safe.x, y: y + h + 9 * p.k, w: p.safe.w, h: p.safe.y + p.safe.h - y - h - 9 * p.k }, "center", ["overline", "caption"]);
+    } },
+  { id: "framed", name: "Foto im Rahmen", hint: "Ein Foto im Schmuckrahmen des Buchstils, darunter eine Überschrift", spread: false, photos: 1, texts: ["overline", "title", "caption"],
+    draw(_, p) {
+      const w = Math.min(p.safe.w * 0.92, p.H * 0.9), h = Math.min(w * 0.76, p.H * 0.6), y = p.H * 0.4 - h / 2;
+      p.framed({ x: p.safe.x + (p.safe.w - w) / 2, y, w, h });
+      p.stack({ x: p.safe.x, y: y + h + 7 * p.k, w: p.safe.w, h: p.safe.y + p.safe.h - y - h - 7 * p.k }, "center", ["overline", "title", "caption"], "middle");
     } },
   { id: "side-story", name: "Foto und Text nebeneinander", hint: "Hohes Foto am Außenrand, daneben Überschrift und Text", spread: false, photos: 1, texts: ["overline", "title", "body"],
     draw(_, p) {
@@ -101,7 +111,7 @@ function story(p: Sheet, top: number) {
   p.stack({ x, y: p.H * top, w: p.safe.x + p.safe.w - x, h: space }, "left", ["icon", "overline", "title", "body"], "middle");
 }
 
-export type DesignInput = { design: Design; photos: (Asset | null)[]; texts: DesignTexts; print: PrintSettings; style: BookStyle; side: Side; makeId: () => string; metrics?: GetMetrics; /** Verkehrsmittel der Anreise, nur in Gestaltungen für Kapitelanfänge */ icon?: TravelMode; /** Platzhalter für fehlende Texte, im Editor erwünscht */ samples?: boolean };
+export type DesignInput = { design: Design; photos: (Asset | null)[]; texts: DesignTexts; print: PrintSettings; style: BookStyle; side: Side; makeId: () => string; metrics?: GetMetrics; /** Schmuckrahmen statt der Sofortbilder und statt des Rahmens zum Stil */ frame?: FrameKind; /** Verkehrsmittel der Anreise, nur in Gestaltungen für Kapitelanfänge */ icon?: TravelMode; /** Platzhalter für fehlende Texte, im Editor erwünscht */ samples?: boolean };
 /** Baut die Seite oder Doppelseite; bei einer einzelnen Seite steht sie unter `right`, gleich auf welcher Seite sie liegt. */
 export function buildDesign(o: DesignInput): { left: Element[]; right: Element[]; background: Background; /** Texte, die nicht in die Gestaltung passen */ tight: TextRole[] } {
   const { print, style } = o;
@@ -120,9 +130,23 @@ export function buildDesign(o: DesignInput): { left: Element[]; right: Element[]
     };
     return {
       W: print.width, H: print.height, safe, full: bleedRect(print), k, photo: (r, more = {}) => frame(r, more),
+      framed: (r) => frame(r, { frame: makeFrame(style, o.frame ?? styleFrame(style), r), shadow: 0.4 }),
       polaroid(cx, cy, w, rotation, caption, ratio = 1) {
         const side = r2(w * 0.05), bottom = r2(w * 0.2), h = (w - 2 * side) / ratio + side + bottom;
         const text = caption ? words("caption") : "";
+        if (o.frame) {
+          // Schmuckrahmen haben keinen Papierstreifen: Der Bildtext steht als eigenes Feld darunter und dreht sich mit.
+          const strip = text ? w * 0.16 : 0, tall = w * 0.95, all = tall + strip, a = (rotation * Math.PI) / 180;
+          const low = Math.min(cy, safe.y + safe.h - (all * Math.cos(a) + w * Math.abs(Math.sin(a))) / 2);
+          const at = (off: number) => ({ x: cx - Math.sin(a) * off, y: low + Math.cos(a) * off });
+          const pic = at(-strip / 2), under = at((all - strip) / 2);
+          const box = { x: pic.x - w / 2, y: pic.y - tall / 2, w, h: tall };
+          frame(box, { rotation, shadow: 0.5, frame: makeFrame(style, o.frame, box) });
+          if (!text) return;
+          const el = roleText(o.makeId(), style, "caption", { x: under.x - w * 0.46, y: under.y - strip * 0.36, w: w * 0.92, h: strip * 0.86 }, text, { align: "center", valign: "middle", rotation, lineHeight: 1.1 });
+          el.sizePt = shrink(el, 7) ?? (tight.add("caption"), 7);
+          return add(el);
+        }
         frame({ x: cx - w / 2, y: cy - h / 2, w, h }, { rotation, shadow: 0.5, polaroid: { ...POLAROID, side, bottom }, caption: text ? { text, ...captionStyle(style) } : null });
         const el = target.elements.at(-1);
         // Lange Bildunterschriften schrumpfen, bis sie auf den Papierstreifen passen.
@@ -158,7 +182,7 @@ export function buildDesign(o: DesignInput): { left: Element[]; right: Element[]
           } else if (p.el) add({ ...p.el, y: r2(y), h: r2(Math.min(p.h, Math.max(4, r.y + r.h - y))) });
           else {
             const w = 24 * k;
-            add({ id: o.makeId(), type: "shape", shape: "line", x: r2(align === "left" ? r.x : align === "right" ? r.x + r.w - w : r.x + (r.w - w) / 2), y: r2(y + p.h / 2 - 1), w: r2(w), h: 2, rotation: 0, opacity: 1, across: "no", fill: null, stroke: style.colors.accent, strokeWidth: 0.3, dashed: false, radius: 0 });
+            add({ id: o.makeId(), type: "shape", shape: "line", x: r2(align === "left" ? r.x : align === "right" ? r.x + r.w - w : r.x + (r.w - w) / 2), y: r2(y + p.h / 2 - 1), w: r2(w), h: 2, rotation: 0, opacity: 1, across: "no", fill: null, stroke: style.colors.accent, strokeWidth: 0.3, dashed: false, radius: 0, frame: null });
           }
           y += p.h + gap;
         }
@@ -199,7 +223,7 @@ export function designPages(design: Design, count: number, index: number, cover 
   return left < (cover ? 3 : 1) || left + 1 >= count ? null : [left, left + 1];
 }
 /** Belegt die Seiten neu; ihr bisheriger Inhalt entfällt. */
-export function placeDesign(book: { pages: Page[]; print: PrintSettings; style: BookStyle }, index: number, o: Pick<DesignInput, "design" | "photos" | "texts" | "makeId" | "metrics" | "samples" | "icon">): { pages: Page[]; tight: TextRole[] } {
+export function placeDesign(book: { pages: Page[]; print: PrintSettings; style: BookStyle }, index: number, o: Pick<DesignInput, "design" | "photos" | "texts" | "makeId" | "metrics" | "samples" | "icon" | "frame">): { pages: Page[]; tight: TextRole[] } {
   const at = designPages(o.design, book.pages.length, index, !!book.print.cover);
   if (!at) throw new Error("Hier liegt keine Doppelseite.");
   const d = buildDesign({ ...o, print: pagePrint(book.print, index), style: book.style, side: pageSide(index) });

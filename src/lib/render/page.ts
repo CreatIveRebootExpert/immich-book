@@ -4,6 +4,7 @@ import { bleedRect, cropRect, pictureRect, ptToMm, type Guests, type Rect } from
 import { captionText } from "../book/parts";
 import type { Asset, Background, Effects, Element, OrnamentElement, Page, PhotoElement, PrintSettings, ShapeElement, TextElement, BookStyle } from "../book/types";
 import { artOf } from "../design/ornaments";
+import { frameNodes, frameOutline } from "./frames";
 import { h, type Node } from "./nodes";
 import { patternPath } from "./patterns";
 import { FALLBACK, layoutText, type GetMetrics } from "./text";
@@ -68,15 +69,16 @@ export function backgroundNodes(bg: Background, area: Rect, ctx: RenderContext, 
 /** Weicher Schatten aus gestaffelten Flächen: bleibt Vektor, ein SVG-Filter würde im PDF zum RGB-Bild. */
 function shadowNodes(el: PhotoElement): Node[] {
   const steps = 7, reach = Math.min(4, Math.max(1.2, Math.min(el.w, el.h) * 0.045));
-  return Array.from({ length: steps }, (_, i) => {
+  const round = el.polaroid || el.frame ? 0 : el.radius;
+  return (!el.polaroid && el.frame ? frameOutline(el, el.frame) : [el]).flatMap((r) => Array.from({ length: steps }, (_, i) => {
     const grow = reach * (1 - (2 * i) / steps) * 0.6;
-    return h("rect", { x: n(el.x - grow), y: n(el.y - grow + reach * 0.4), width: n(Math.max(0, el.w + 2 * grow)), height: n(Math.max(0, el.h + 2 * grow)), rx: n(Math.max(0, grow) + (el.polaroid ? 0 : el.radius)) || undefined, fill: "#000000", "fill-opacity": n((el.shadow * 0.5) / steps) });
-  });
+    return h("rect", { x: n(r.x - grow), y: n(r.y - grow + reach * 0.4), width: n(Math.max(0, r.w + 2 * grow)), height: n(Math.max(0, r.h + 2 * grow)), rx: n(Math.max(0, grow) + round) || undefined, fill: "#000000", "fill-opacity": n((el.shadow * 0.5) / steps) });
+  }));
 }
 
 function photoNodes(el: PhotoElement, ctx: RenderContext): Node[] {
-  const pic = pictureRect(el);
-  const box = { x: n(pic.x), y: n(pic.y), width: n(pic.w), height: n(pic.h), rx: el.polaroid ? undefined : Math.min(el.radius, el.w / 2, el.h / 2) || undefined };
+  const pic = pictureRect(el), frame = el.polaroid ? null : el.frame;
+  const box = { x: n(pic.x), y: n(pic.y), width: n(pic.w), height: n(pic.h), rx: el.polaroid || frame ? undefined : Math.min(el.radius, el.w / 2, el.h / 2) || undefined };
   const out: Node[] = el.shadow > 0 ? shadowNodes(el) : [];
   if (el.polaroid) out.push(h("rect", { x: el.x, y: el.y, width: el.w, height: el.h, fill: el.polaroid.color }));
   const asset = el.assetId ? ctx.assets[el.assetId] : undefined;
@@ -89,7 +91,8 @@ function photoNodes(el: PhotoElement, ctx: RenderContext): Node[] {
   }
   const caption = captionText(el);
   if (caption) out.push(...lineNodes(caption, ctx));
-  if (el.border.width > 0 && !el.polaroid) {
+  if (frame) out.push(...frameNodes(el, frame, `${ctx.scope}-f-${el.id}`));
+  else if (el.border.width > 0 && !el.polaroid) {
     const b = Math.min(el.border.width, el.w / 2, el.h / 2);
     out.push(h("rect", { x: el.x + b / 2, y: el.y + b / 2, width: el.w - b, height: el.h - b, rx: Math.max(0, el.radius - b / 2) || undefined, fill: "none", stroke: el.border.color, "stroke-width": b }));
   }
@@ -110,13 +113,17 @@ function lineNodes(el: TextElement, ctx: RenderContext): Node[] {
 /** Unsichtbare Fläche, damit der ganze Rahmen anklickbar ist */
 const hitArea = (el: Rect) => h("rect", { x: el.x, y: el.y, width: el.w, height: el.h, fill: "none", "pointer-events": "all" });
 
-function shapeNodes(el: ShapeElement): Node[] {
+function shapeNodes(el: ShapeElement, ctx: RenderContext): Node[] {
   const w = el.strokeWidth;
   const line = { stroke: w ? el.stroke : undefined, "stroke-width": w ? n(w) : undefined, "stroke-dasharray": el.dashed && w ? `${n(w * 4)} ${n(w * 3)}` : undefined };
   if (el.shape === "line") return [hitArea(el), h("path", { d: `M${n(el.x)} ${n(el.y + el.h / 2)}h${n(el.w)}`, fill: "none", ...line })];
   // Der Strich liegt ganz innerhalb des Rahmens, damit die Maße stimmen.
   const i = Math.min(w, el.w, el.h) / 2;
   const fill = el.fill ?? "none";
+  if (el.shape === "rect" && el.frame) {
+    const p = pictureRect(el);
+    return [hitArea(el), ...(el.fill ? [h("rect", { x: n(p.x), y: n(p.y), width: n(p.w), height: n(p.h), fill })] : []), ...frameNodes(el, el.frame, `${ctx.scope}-f-${el.id}`, true)];
+  }
   if (el.shape === "ellipse") return [hitArea(el), h("ellipse", { cx: n(el.x + el.w / 2), cy: n(el.y + el.h / 2), rx: n(el.w / 2 - i), ry: n(el.h / 2 - i), fill, ...line })];
   return [hitArea(el), h("rect", { x: n(el.x + i), y: n(el.y + i), width: n(el.w - 2 * i), height: n(el.h - 2 * i), rx: n(Math.max(0, Math.min(el.radius, el.w / 2, el.h / 2) - i)) || undefined, fill, ...line })];
 }
@@ -136,7 +143,7 @@ function contentNodes(el: Element, ctx: RenderContext): Node[] {
   switch (el.type) {
     case "photo": return photoNodes(el, ctx);
     case "text": return [hitArea(el), ...lineNodes(el, ctx)];
-    case "shape": return shapeNodes(el);
+    case "shape": return shapeNodes(el, ctx);
     case "ornament": return ornamentNodes(el);
   }
 }

@@ -1,11 +1,12 @@
 import { bleedRect, overlaps, type Rect, type Side } from "../book/geometry";
-import { bend, onCurve, turns, unwrap, type TripPlan } from "../book/trip";
+import { bend, onCurve, turns, unwrap, type Trip, type TripPlan } from "../book/trip";
 import type { BookStyle, Element, OrnamentElement, PrintSettings } from "../book/types";
 import { drawMap } from "../geo/draw";
 import type { World } from "../geo/world";
 import { dateRange } from "../layout/chapters";
 import { FALLBACK, layoutText, type GetMetrics } from "../render/text";
 import { roleText } from "./apply";
+import { frameInsets, makeFrame, styleFrame } from "./frames";
 import { landColors } from "./landscape";
 import { buildDesign } from "./layouts";
 import { transportId } from "./transport";
@@ -29,8 +30,8 @@ function part(a: XY, c: XY, b: XY, t0: number, t1: number): string {
   return `M${r2(p.x)} ${r2(p.y)}Q${r2(m("x"))} ${r2(m("y"))} ${r2(q.x)} ${r2(q.y)}`;
 }
 
-/** Seite mit der Reiseroute: Orte lagerichtig auf einer Karte mit Landschaftsfarben im Ton des Buchstils, dazwischen Bögen mit dem Verkehrsmittel. Die Karte trägt keine Namen außer denen der Sammelspots. Ohne `world` bleibt der Grund leer. */
-export function routePage(o: { plan: TripPlan; world?: World | null; print: PrintSettings; side: Side; style: BookStyle; metrics?: GetMetrics; makeId: () => string }): Element[] {
+/** Seite mit der Reiseroute: Orte lagerichtig auf einer Karte mit Landschaftsfarben im Ton des Buchstils, dazwischen Bögen mit dem Verkehrsmittel. Ein Rahmen fasst die Karte ein, ohne füllt sie die ganze Seite. Die Karte trägt keine Namen außer denen der Sammelspots. Ohne `world` bleibt der Grund leer. */
+export function routePage(o: { plan: TripPlan; world?: World | null; print: PrintSettings; side: Side; style: BookStyle; /** Ohne Angabe passend zum Buchstil */ frame?: Trip["frame"]; metrics?: GetMetrics; makeId: () => string }): Element[] {
   const { plan, print, style, makeId } = o;
   const k = Math.min(print.width, print.height) / 210;
   let safe: Rect = { x: 0, y: 0, w: 0, h: 0 }, bottom = 0;
@@ -46,13 +47,18 @@ export function routePage(o: { plan: TripPlan; world?: World | null; print: Prin
   const all = [...raw.values(), ...bows.flatMap(({ a, b, c }) => [0.25, 0.5, 0.75].map((t) => onCurve(a, c, b, t)))];
   const x0 = Math.min(...all.map((p) => p.x)), x1 = Math.max(...all.map((p) => p.x)), y0 = Math.min(...all.map((p) => p.y)), y1 = Math.max(...all.map((p) => p.y));
   const top = bottom + 6 * k, pad = 9 * k;
-  const box: Rect = { x: safe.x, y: top, w: safe.w, h: safe.y + safe.h - top };
+  const outer: Rect = { x: safe.x, y: top, w: safe.w, h: safe.y + safe.h - top };
+  const frame = !o.world || o.frame === "none" ? null : makeFrame(style, o.frame ?? styleFrame(style), outer);
+  const edges = frame ? frameInsets(outer, frame) : { x: 0, y: 0, width: 0 };
+  const box: Rect = { x: outer.x + edges.x, y: outer.y + edges.y, w: outer.w - 2 * edges.x, h: outer.h - 2 * edges.y };
   const scale = Math.min((box.w - 2 * pad) / Math.max(x1 - x0, MIN_DEGREES), (box.h - 2 * pad) / Math.max(y1 - y0, MIN_DEGREES));
   const place = (p: XY): XY => ({ x: box.x + box.w / 2 + (p.x - (x0 + x1) / 2) * scale, y: box.y + box.h / 2 + (p.y - (y0 + y1) / 2) * scale });
 
   const map = o.world ? background(o.world) : [];
   function background(world: World): Element[] {
-    const bleed = bleedRect(print), area: Rect = { x: r2(bleed.x - 1), y: r2(bleed.y - 1), w: r2(bleed.w + 2), h: r2(bleed.h + 2) };
+    // Die Karte reicht ein Stück unter den Rahmen, ohne Rahmen über den Beschnitt hinaus.
+    const grow = frame ? edges.width * 0.35 : 1, base = frame ? box : bleedRect(print);
+    const area: Rect = { x: r2(base.x - grow), y: r2(base.y - grow), w: r2(base.w + 2 * grow), h: r2(base.h + 2 * grow) };
     const back = (x: number, y: number) => ({ lon: (x - box.x - box.w / 2) / scale + (x0 + x1) / 2, lat: latitude((y - box.y - box.h / 2) / scale + (y0 + y1) / 2) });
     const a = back(area.x, area.y), b = back(area.x + area.w, area.y + area.h);
     const d = drawMap(world, { area, k, at: (lon, lat) => { const p = place({ x: lon, y: mercator(lat) }); return [p.x, p.y]; }, back, lon: [a.lon, b.lon], lat: [b.lat, a.lat], keep: plan.stops.map((s, i) => ({ lon: lons[i], lat: s.lat })) }, MAX_PATH);
@@ -63,7 +69,7 @@ export function routePage(o: { plan: TripPlan; world?: World | null; print: Prin
       return drawn.length ? [{ id: makeId(), type: "ornament", ornament: "own", art: { name, w: area.w, h: area.h, parts: drawn }, ...area, rotation: 0, opacity, across: "no", color, flip: false }] : [];
     };
     return [
-      { id: makeId(), type: "shape", shape: "rect", ...area, rotation: 0, opacity: 1, across: "no", fill: c.land, stroke: c.land, strokeWidth: 0, dashed: false, radius: 0 },
+      { id: makeId(), type: "shape", shape: "rect", ...area, rotation: 0, opacity: 1, across: "no", fill: c.land, stroke: c.land, strokeWidth: 0, dashed: false, radius: 0, frame: null },
       ...layer("Wüste", c.desert, 1, [{ d: d.desert }]),
       ...layer("Wald", c.forest, 1, [{ d: d.forest }]),
       ...layer("Gebirge", c.mountain, 1, [{ d: d.mountain }]),
@@ -72,6 +78,7 @@ export function routePage(o: { plan: TripPlan; world?: World | null; print: Prin
       // Das Meer deckt ab, was die gröberen Landschaften über die Küste ragen.
       ...layer("Gewässer", c.sea, 1, [{ d: sea }, { d: d.water }, { d: d.rivers, stroke: 0.3 }]),
       ...layer("Küste", c.shore, 1, [{ d: d.land, stroke: 0.25 }]),
+      ...(frame ? [{ id: makeId(), type: "shape" as const, shape: "rect" as const, x: r2(outer.x), y: r2(outer.y), w: r2(outer.w), h: r2(outer.h), rotation: 0, opacity: 1, across: "no" as const, fill: null, stroke: frame.color, strokeWidth: 0, dashed: false, radius: 0, frame }] : []),
     ];
   }
 
@@ -114,7 +121,7 @@ export function routePage(o: { plan: TripPlan; world?: World | null; print: Prin
     const { lines, height } = layoutText(el, o.metrics?.(el.font, el.bold, el.italic) ?? FALLBACK);
     return [{ x0: el.x + Math.min(...lines.map((l) => l.x)), x1: el.x + Math.max(...lines.map((l) => l.x + l.width)), y0: el.y, y1: el.y + height }];
   });
-  if (head.length) {
+  if (head.length && !frame) {
     const [hx0, hy0] = [Math.min(...head.map((t) => t.x0)), Math.min(...head.map((t) => t.y0))];
     addPlate({ x: hx0, y: hy0, w: Math.max(...head.map((t) => t.x1)) - hx0, h: Math.max(...head.map((t) => t.y1)) - hy0 }, 5 * k, 2.5 * k);
   }

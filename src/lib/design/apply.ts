@@ -1,9 +1,10 @@
-import { PALETTE, TEXT_DEFAULTS } from "../book/schema";
+import { PALETTE, TEXT_DEFAULTS, type Frame } from "../book/schema";
 import type { Rect } from "../book/geometry";
 import { captionText } from "../book/parts";
 import type { Background, BookStyle, Element, Page, TextElement, TextRole } from "../book/types";
 import { FALLBACK, layoutText, type GetMetrics } from "../render/text";
 import { legible, luminance } from "./color";
+import { frameColors } from "./frames";
 import { landColors, LANDS } from "./landscape";
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -57,18 +58,24 @@ export function restyle(pages: Page[], from: BookStyle, to: BookStyle, metrics: 
     }
     return JSON.stringify(next) === JSON.stringify(el) ? el : fitText(next, metrics);
   };
+  // Die Art des Rahmens bleibt: Eine andere hätte andere Ränder, und Karte oder Ausschnitt passten nicht mehr hinein.
+  const framed = (f: Frame | null): Frame | null => {
+    if (!f) return f;
+    const a = frameColors(from, f.kind), b = frameColors(to, f.kind);
+    return { ...f, color: same(f.color, a.color) ? b.color : color(f.color), paper: same(f.paper, a.paper) ? b.paper : color(f.paper) };
+  };
   const change = (el: Element): Element => {
     switch (el.type) {
       case "text": return text(el);
       case "ornament": return { ...el, color: color(el.color), ornament: !el.art && el.ornament === from.ornament ? to.ornament : el.ornament };
-      case "shape": return { ...el, stroke: color(el.stroke), fill: el.fill && color(el.fill) };
+      case "shape": return { ...el, stroke: color(el.stroke), fill: el.fill && color(el.fill), frame: framed(el.frame) };
       case "photo": {
-        if (!el.caption) return el;
+        if (!el.caption) return el.frame ? { ...el, frame: framed(el.frame) } : el;
         const a = captionStyle(from), b = captionStyle(to);
         const caption = { ...el.caption, color: same(el.caption.color, a.color) ? b.color : el.caption.color };
         if (caption.font === a.font) { caption.font = b.font; caption.sizePt = Math.min(400, Math.max(4, Math.round(caption.sizePt * (b.sizePt / a.sizePt) * 2) / 2)); }
         const box = captionText({ ...el, caption });
-        return { ...el, caption: box ? { ...caption, sizePt: fitText(box, metrics).sizePt } : caption };
+        return { ...el, frame: framed(el.frame), caption: box ? { ...caption, sizePt: fitText(box, metrics).sizePt } : caption };
       }
     }
   };

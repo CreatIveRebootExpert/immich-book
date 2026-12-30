@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FRAMES } from "../design/frames";
 import { STYLES } from "../design/styles";
 import type { Gps } from "../immich/types";
 
@@ -35,6 +36,9 @@ const font = z.string().min(1).max(80);
 
 /** Sofortbild: Papierrand an drei Seiten und ein breiterer Streifen unten, beides innerhalb des Rahmens */
 export const polaroidSchema = z.object({ side: z.number().min(0).max(50), bottom: z.number().min(0).max(100), color });
+/** Schmuckrahmen innerhalb des Elements: `width` ist die Grundbreite, die Ränder je Art stehen in `FRAME_KINDS` */
+export const frameSchema = z.object({ kind: z.enum(FRAMES), width: z.number().min(0.2).max(50), color, paper: color });
+export type Frame = z.infer<typeof frameSchema>;
 export const captionSchema = z.object({ text: z.string().max(300), font, sizePt, color });
 
 export const photoSchema = z.object({
@@ -46,7 +50,9 @@ export const photoSchema = z.object({
   radius: z.number().min(0).max(500).default(0),
   border: z.object({ width: z.number().min(0).max(50), color }).default({ width: 0, color: "#ffffff" }),
   polaroid: polaroidSchema.nullable().default(null),
-  /** Steht im unteren Papierstreifen und dreht sich mit; ohne Sofortbild-Rahmen unsichtbar */
+  /** Schmuckrahmen statt Sofortbild; Ecken und Rand gelten dann nicht */
+  frame: frameSchema.nullable().default(null),
+  /** Steht im unteren Papierstreifen und dreht sich mit; ohne Sofortbild unsichtbar */
   caption: captionSchema.nullable().default(null),
   shadow: unit.default(0),
 });
@@ -81,6 +87,8 @@ export const shapeSchema = z.object({
   strokeWidth: z.number().min(0).max(50).default(0.3),
   dashed: z.boolean().default(false),
   radius: z.number().min(0).max(500).default(0),
+  /** Nur beim Rechteck: Schmuckrahmen statt Strich; was darunter liegt, bleibt in der Öffnung sichtbar */
+  frame: frameSchema.nullable().default(null),
 });
 
 const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]*$/;
@@ -106,7 +114,7 @@ export type OrnamentElement = z.infer<typeof ornamentSchema>;
 export type Element = z.infer<typeof elementSchema>;
 
 /** Vorgabewerte für neu angelegte Elemente, dieselben wie beim Lesen älterer Bücher */
-export const PHOTO_DEFAULTS = { rotation: 0, opacity: 1, across: "no", radius: 0, border: { width: 0, color: "#ffffff" }, polaroid: null, caption: null, shadow: 0 } as const satisfies Partial<PhotoElement>;
+export const PHOTO_DEFAULTS = { rotation: 0, opacity: 1, across: "no", radius: 0, border: { width: 0, color: "#ffffff" }, polaroid: null, frame: null, caption: null, shadow: 0 } as const satisfies Partial<PhotoElement>;
 export const TEXT_DEFAULTS = { rotation: 0, opacity: 1, across: "no", bold: false, italic: false, align: "left", valign: "top", lineHeight: 1.3, letterSpacing: 0, role: null, hyphenate: false, paragraphSpacing: 0 } as const satisfies Partial<TextElement>;
 export const POLAROID = { side: 3, bottom: 14, color: "#ffffff" };
 

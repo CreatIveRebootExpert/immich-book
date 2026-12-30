@@ -94,7 +94,7 @@ Der Zuschnitt schätzt die Körperbreite aus der Größe des Gesichts. Sieh dir 
 
 ## Gestaltung
 
-Im Editor unter „Gestaltung“ wählst du einen Buchstil (Farben und Schriften für das ganze Buch) und fügst Formen, Ornamente oder eigene SVG-Grafiken ein. Unter „Vorlagen“ stehen gestaltete Seiten und Doppelseiten. Von eigenen SVG-Grafiken werden nur die Umrisse in einer Farbe übernommen.
+Im Editor unter „Gestaltung“ wählst du einen Buchstil (Farben und Schriften für das ganze Buch) und fügst Formen, Ornamente oder eigene SVG-Grafiken ein. Unter „Vorlagen“ stehen gestaltete Seiten und Doppelseiten; für ihre Fotos wählst du dort den Rahmen. Neben dem Sofortbild gibt es feine Linien, eine alte ausgerollte Landkarte, Blütenecken, Holz, Tau, Art déco und Briefmarke, für Fotos unter „Eigenschaften“ und als freien Rahmen unter „Gestaltung“. Die Karte der Routenseite bekommt den Rahmen, der zum Buchstil passt, oder einen selbst gewählten. Von eigenen SVG-Grafiken werden nur die Umrisse in einer Farbe übernommen.
 
 ## Druck
 

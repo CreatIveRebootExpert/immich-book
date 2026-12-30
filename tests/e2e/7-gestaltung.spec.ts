@@ -63,6 +63,45 @@ test("M9: Buchstil, Gestaltung, Ornament, Form, Sofortbild und eigene Grafik im 
   expect(bad).toEqual([]);
 });
 
+test("M9: Schmuckrahmen an Foto, Fläche und gestalteter Seite", async ({ page }) => {
+  const bad = watch(page);
+  const id = await createBook(page, { title: "Gerahmt" });
+  const start = await load(page, id);
+  await withAssets(page, start.book);
+  start.book.pages[1].elements = [photoEl("a", photoId(0), [20, 20, 120, 90])];
+  expect((await page.request.put(`/api/projects/${id}`, { data: start })).status()).toBe(200);
+  const els = async () => { await saved(page); return (await load(page, id)).book.pages[1].elements; };
+  await open(page, id);
+  await page.keyboard.press("PageDown");
+  await page.locator('[data-page="1"] [data-el="a"]').first().click();
+  const pick = page.getByRole("group", { name: "Rahmen", exact: true });
+  await pick.getByRole("button", { name: "Alte Landkarte" }).click();
+  await expect(pick.getByRole("button", { name: "Alte Landkarte" })).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: "data/e2e/rahmen-foto.png" });
+  expect((await els())[0]).toMatchObject({ frame: { kind: "scroll" }, polaroid: null });
+  await pick.getByRole("button", { name: "Sofortbild" }).click();
+  const [polaroid] = await els();
+  expect(polaroid).toMatchObject({ frame: null });
+  expect(polaroid.type === "photo" && polaroid.polaroid).toBeTruthy();
+  await pick.getByRole("button", { name: "Ohne" }).click();
+  expect((await els())[0]).toMatchObject({ frame: null, polaroid: null });
+
+  await page.getByRole("tab", { name: "Gestaltung", exact: true }).click();
+  await page.getByRole("group", { name: "Rahmen einfügen" }).getByRole("button", { name: "Tau" }).click();
+  expect((await els()).find((e) => e.type === "shape")).toMatchObject({ shape: "rect", frame: { kind: "rope" } });
+  await page.screenshot({ path: "data/e2e/rahmen-einfuegen.png" });
+
+  await page.getByRole("tab", { name: "Vorlagen", exact: true }).click();
+  await page.getByText("Rahmen der Fotos", { exact: true }).click();
+  await page.getByRole("group", { name: "Rahmen der Fotos" }).getByRole("button", { name: "Holzrahmen" }).click();
+  await page.screenshot({ path: "data/e2e/rahmen-vorlagen.png" });
+  await page.getByRole("button", { name: "Foto im Rahmen" }).click();
+  // Die Gestaltung lädt erst ihre Schriften, „Gespeichert“ kann noch vom Schritt davor stammen.
+  await expect.poll(async () => (await els()).find((e) => e.type === "photo")).toMatchObject({ frame: { kind: "wood" }, polaroid: null });
+  await page.screenshot({ path: "data/e2e/rahmen-gestaltung.png" });
+  expect(bad).toEqual([]);
+});
+
 /** Eine Doppelseite mit allem, was M9 zeichnet */
 const showcase = (photos: { id: string }[], b: Awaited<ReturnType<typeof load>>["book"]) => {
   for (const p of photos) b.assets[p.id] = p as never;
@@ -73,9 +112,11 @@ const showcase = (photos: { id: string }[], b: Awaited<ReturnType<typeof load>>[
   b.pages[1].elements = [
     orn("o1", "palm", [-20, -20, 100, 100]), orn("o2", "palm", [150, 130, 110, 110], { rotation: 170, across: "below" }), orn("o3", "compass", [20, 150, 40, 40], { color: "#2c5a6b", opacity: 0.6, flip: true }),
     textEl("t1", "Seychellen", [20, 85, 170, 35], { font: "Great Vibes", sizePt: 60, color: ISLAND.colors.title, align: "center" }), shape("s1", "line", [80, 125, 50, 2]), shape("s2", "ellipse", [80, 150, 30, 20], { fill: "#d9b99a", dashed: true }), shape("s3", "rect", [120, 150, 25, 20], { radius: 5 }),
+    ...(["line", "scroll", "corners", "wood", "rope", "deco", "stamp"] as const).map((kind, i) => shape(`f${i}`, "rect", [12 + i * 27, 175, 24, 22], { strokeWidth: 0, frame: { kind, width: kind === "scroll" ? 1.6 : 2.2, color: "#8a5c34", paper: "#e9d0a0" } })),
   ];
   b.pages[2].elements = [
     photoEl("p1", photoId(0), [0, -3, 213, 100]), photoEl("p2", photoId(1), [25, 105, 65, 80], { rotation: -4, shadow: 0.6, polaroid: { side: 3.5, bottom: 14, color: "#ffffff" }, caption: { text: "Gleich geht’s los!", font: "Dancing Script", sizePt: 14, color: "#2c5a6b" } }),
+    photoEl("p3", photoId(2), [140, 15, 60, 60], { shadow: 0.4, frame: { kind: "scroll", width: 3.5, color: "#86552a", paper: "#e9d0a0" } }),
     textEl("t2", "Endlich war es so weit. Nach Monaten der Reisevorbereitungen saßen wir im Flugzeug.\nWochenendausflug zum Sonnenuntergang am Strand der Inselhauptstadt.", [105, 110, 80, 80], { font: "Cormorant Garamond", sizePt: 14, hyphenate: true, paragraphSpacing: 0.6 }),
   ];
 };

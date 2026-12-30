@@ -9,6 +9,7 @@ Next.js 16, React 19, Prisma/SQLite, sharp, Playwright-Chromium, Ghostscript. Ob
 - **Umschlag** (`print.cover`, `src/lib/book/cover.ts`): Seite 0 ist der Titel, Seite 1 die Rückseite, ab Index 2 der Innenteil. Maße einer Seite immer über `pagePrint(print, index)`, Namen über `pageLabel`, Formatwechsel über `reformat`. Druckereivorlagen stehen in `PRINT_TEMPLATES`.
 - **Text** bricht `layoutText` mit fontkit-Metriken um, nicht der Browser.
 - **Gestaltung** (`src/lib/design/*`): Farben und Schriften kommen aus dem Buchstil über Textrollen, Ornamente aus `ornaments.ts`. Fremde SVG nur über `svg.ts`.
+- **Rahmen** (`design/frames.ts`, gezeichnet in `render/frames.ts`): `frame` an Foto und Rechteck, das Sofortbild bleibt ein eigenes Feld. Ränder nur über `pictureRect`/`frameInsets`, Farben über `frameColors`, damit `restyle` greift. Der passende Rahmen folgt dem Leitmotiv des Stils (`styleFrame`). Ein Stilwechsel ändert die Farben, nie die Art. Zufall nur über `noise`.
 - **Effekte** rechnet nur `src/lib/imaging/pipeline.ts`; Radien sind relativ zur Bildgröße.
 - **Ausgangsbilder** holen nur `screenSource` und `printSource` (`imaging/source.ts`). HDR-Fotos (PQ/HLG) rechnen sie aus dem Original um (`hdr.ts`, im Thread `hdr-worker.ts`), nie aus Immichs Vorschau: Die ist mal umgerechnet, mal nicht. Ändert sich die Umrechnung, die Cache-Kennung dort, in `preview.ts` und `v` in `imageUrl` hochzählen.
 - **Immich** wird nur gelesen, ausschließlich über `src/lib/immich/client.ts` (v3.2 und v4). Einzige Ausnahme ist der API-Key, den die Anmeldung anlegt.

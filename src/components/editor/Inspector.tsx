@@ -4,13 +4,15 @@ import type { RefObject } from "react";
 import { effectiveDpi, pictureRect } from "@/lib/book/geometry";
 import { captionText } from "@/lib/book/parts";
 import { NO_EFFECTS, TEXT_ROLES } from "@/lib/book/schema";
+import type { Frame } from "@/lib/book/schema";
 import type { Effects, Element, OrnamentElement, PhotoElement, ShapeElement, TextElement, TextRole } from "@/lib/book/types";
 import { browserMetrics } from "@/lib/fonts/browser";
 import { ORNAMENTS } from "@/lib/design/ornaments";
 import { FONTS } from "@/lib/fonts/catalog";
 import { layoutText } from "@/lib/render/text";
+import { FramePicker } from "../FramePicker";
 import { useFontVersion } from "../render/PageLayer";
-import { addFrame, addText, align, copy, distribute, duplicate, layer, paste, remove, setPolaroid, setRole, spanSpread, toggleLock, type Align } from "./actions";
+import { addFrame, addText, align, copy, distribute, duplicate, layer, paste, remove, setFrame, setRole, setShapeFrame, spanSpread, toggleLock, type Align } from "./actions";
 import { smartCrop } from "@/lib/layout/solver";
 import { edit, selected, useEditor } from "./store";
 import { Color, IconButton, Num, Slider } from "./ui";
@@ -122,12 +124,14 @@ function PhotoFields({ el }: { el: PhotoElement }) {
 function FrameFields({ el }: { el: PhotoElement }) {
   useFontVersion();
   const put = (fn: (e: PhotoElement) => void, key?: string) => edit([el.id], (e) => { if (e.type === "photo") fn(e); }, key ? `${key}-${el.id}` : null);
-  const { polaroid, caption } = el;
+  const style = useEditor((s) => s.doc.style);
+  const { polaroid, frame, caption } = el;
   const box = captionText(el);
   const metrics = box && browserMetrics(box.font, box.bold, box.italic);
   return (
     <div className="space-y-2 border-t border-line pt-3">
-      <label className="flex items-center gap-2 font-medium"><input type="checkbox" className="accent-accent" checked={!!polaroid} onChange={(e) => setPolaroid(el.id, e.target.checked)} />Sofortbild-Rahmen</label>
+      <h3 className="font-medium">Rahmen</h3>
+      <FramePicker label="Rahmen" value={polaroid ? "polaroid" : (frame?.kind ?? "none")} extra={[{ value: "none", name: "Ohne", art: "none" }, { value: "polaroid", name: "Sofortbild", art: "polaroid" }]} style={style} onPick={(v) => setFrame(el.id, v)} />
       {polaroid ? (
         <>
           <div className="grid grid-cols-3 gap-2">
@@ -147,7 +151,7 @@ function FrameFields({ el }: { el: PhotoElement }) {
             </>
           )}
         </>
-      ) : (
+      ) : frame ? <OrnateFields frame={frame} onChange={(fn, key) => put((e) => fn(e.frame!), key)} /> : (
         <div className="grid grid-cols-3 gap-2">
           <Num label="Ecken" unit="mm" min={0} max={500} value={el.radius} onChange={(v) => put((e) => { e.radius = v; })} />
           <Num label="Rand" unit="mm" min={0} max={50} step={0.5} value={el.border.width} onChange={(v) => put((e) => { e.border.width = v; })} />
@@ -159,8 +163,20 @@ function FrameFields({ el }: { el: PhotoElement }) {
   );
 }
 
+/** Maße und Farben eines Schmuckrahmens */
+function OrnateFields({ frame, onChange }: { frame: Frame; onChange: (fn: (f: Frame) => void, key?: string) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      <Num label="Breite" unit="mm" min={0.2} max={50} step={0.5} value={frame.width} onChange={(v) => onChange((f) => { f.width = v; })} />
+      <Color label="Farbe" value={frame.color} onChange={(v) => onChange((f) => { f.color = v; }, "frame-color")} />
+      {frame.kind !== "wood" && <Color label="Papier" value={frame.paper} onChange={(v) => onChange((f) => { f.paper = v; }, "frame-paper")} />}
+    </div>
+  );
+}
+
 function ShapeFields({ el }: { el: ShapeElement }) {
   const put = (fn: (e: ShapeElement) => void, key?: string) => edit([el.id], (e) => { if (e.type === "shape") fn(e); }, key ? `${key}-${el.id}` : null);
+  const style = useEditor((s) => s.doc.style);
   return (
     <div className="space-y-3">
       <p className="font-medium">{{ line: "Linie", rect: "Rechteck", ellipse: "Ellipse" }[el.shape]}</p>
@@ -170,12 +186,17 @@ function ShapeFields({ el }: { el: ShapeElement }) {
           {el.fill && <Color label="Füllung" value={el.fill} onChange={(v) => put((e) => { e.fill = v; }, "fill")} />}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-2">
-        <Num label="Strichstärke" unit="mm" min={0} max={50} step={0.1} value={el.strokeWidth} onChange={(v) => put((e) => { e.strokeWidth = v; })} />
-        <Color label="Strichfarbe" value={el.stroke} onChange={(v) => put((e) => { e.stroke = v; }, "stroke")} />
-        {el.shape === "rect" && <Num label="Ecken" unit="mm" min={0} max={500} value={el.radius} onChange={(v) => put((e) => { e.radius = v; })} />}
-      </div>
-      <label className="flex items-center gap-2"><input type="checkbox" className="accent-accent" checked={el.dashed} onChange={(e) => put((x) => { x.dashed = e.target.checked; })} />Gestrichelt</label>
+      {el.shape === "rect" && <FramePicker label="Rahmen" value={el.frame?.kind ?? "none"} extra={[{ value: "none", name: "Ohne", art: "none" }]} style={style} onPick={(v) => setShapeFrame(el.id, v)} />}
+      {el.frame ? <OrnateFields frame={el.frame} onChange={(fn, key) => put((e) => fn(e.frame!), key)} /> : (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Num label="Strichstärke" unit="mm" min={0} max={50} step={0.1} value={el.strokeWidth} onChange={(v) => put((e) => { e.strokeWidth = v; })} />
+            <Color label="Strichfarbe" value={el.stroke} onChange={(v) => put((e) => { e.stroke = v; }, "stroke")} />
+            {el.shape === "rect" && <Num label="Ecken" unit="mm" min={0} max={500} value={el.radius} onChange={(v) => put((e) => { e.radius = v; })} />}
+          </div>
+          <label className="flex items-center gap-2"><input type="checkbox" className="accent-accent" checked={el.dashed} onChange={(e) => put((x) => { x.dashed = e.target.checked; })} />Gestrichelt</label>
+        </>
+      )}
     </div>
   );
 }

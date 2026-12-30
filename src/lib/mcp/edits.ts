@@ -2,9 +2,10 @@ import { reformat } from "../book/cover";
 import { z } from "zod";
 import { emptyPage, BACKGROUNDS } from "../book/presets";
 import { pageSide, pictureRect, coverPages, pagePrint } from "../book/geometry";
-import { ACROSS, backgroundSchema, bookSchema, captionSchema, color, cropSchema, elementSchema, NO_EFFECTS, pageSchema, PHOTO_DEFAULTS, POLAROID, polaroidSchema, printSchema, SHAPES, styleSchema, TEXT_DEFAULTS, TEXT_ROLES, coverSchema } from "../book/schema";
-import type { Asset, Background, Book, BookStyle, Element, PhotoElement } from "../book/types";
+import { ACROSS, backgroundSchema, bookSchema, captionSchema, color, cropSchema, elementSchema, frameSchema, NO_EFFECTS, pageSchema, PHOTO_DEFAULTS, POLAROID, polaroidSchema, printSchema, SHAPES, styleSchema, TEXT_DEFAULTS, TEXT_ROLES, coverSchema, type Frame } from "../book/schema";
+import type { Asset, Background, Book, BookStyle, Element, PhotoElement, ShapeElement } from "../book/types";
 import { captionStyle, restyle, roleProps, styleTexts } from "../design/apply";
+import { FRAMES, makeFrame, styleFrame } from "../design/frames";
 import { designById, designPages, placeDesign } from "../design/layouts";
 import { ORNAMENTS } from "../design/ornaments";
 import { sizedStyle, styleById, STYLES } from "../design/styles";
@@ -98,12 +99,14 @@ const unit = z.number().min(0).max(1);
 const signed = z.number().min(-1).max(1);
 // Bewusst ohne Vorgabewerte: Was fehlt, bleibt beim Ändern unverändert.
 const shared = { x: z.number(), y: z.number(), w: z.number(), h: z.number(), rotation: z.number().min(-360).max(360), opacity: unit, across: z.enum(ACROSS).describe("Läuft das Element über den Falz auf der Gegenseite weiter? below: dort hinter deren Inhalt, above: davor, no: am Falz abgeschnitten") };
+const framePart = frameSchema.partial().strict().nullable().describe("Schmuckrahmen innerhalb des Elements, bei Fotos statt polaroid, bei Formen nur für rect (die Öffnung bleibt frei). kind nennt die Art aus list_design_options; Breite in mm und Farben kommen ohne Angabe passend zum Buchstil. null ohne");
 const photoOnly = {
   photo: z.string().nullable().describe("Foto-Kennung, null für einen leeren Rahmen"),
   crop: cropSchema.describe("cx/cy: Mitte des Ausschnitts als Anteil des Bildes, zoom ab 1. Ohne Angabe richtet die App ihn an Gesichtern aus."),
   effects: z.object({ blur: unit, sharpen: unit, outline: unit, outlineOnly: z.boolean(), grayscale: unit, sepia: unit, brightness: signed, contrast: signed, saturation: signed }).partial().strict(),
   radius: z.number().min(0).max(500), border: z.object({ width: z.number().min(0).max(50), color }),
   polaroid: polaroidSchema.partial().strict().nullable().describe("Sofortbild: Papierrand an drei Seiten (side) und breiter Streifen unten (bottom), beides in mm innerhalb des Rahmens. {} für übliche Maße, null ohne"),
+  frame: framePart,
   caption: captionSchema.partial().strict().nullable().describe("Bildunterschrift auf dem Papierstreifen eines Sofortbilds; Schrift und Farbe kommen ohne Angabe aus dem Buchstil"),
   shadow: unit.describe("Schattenwurf, dezent ist 0.4"),
 };
@@ -113,7 +116,7 @@ const textOnly = {
   role: z.enum(TEXT_ROLES).nullable().describe("Rolle im Buchstil; setzt Schrift, Größe, Farbe und Abstände, die übrigen Angaben gehen vor"), hyphenate: z.boolean().describe("deutsche Silbentrennung"), paragraphSpacing: z.number().min(0).max(5).describe("Absatzabstand in Zeilenhöhen"),
 };
 const shapeOnly = {
-  shape: z.enum(SHAPES).describe("line läuft waagerecht durch die Mitte des Rahmens; Rahmenhöhe 2 mm genügt"), fill: color.nullable(), stroke: color, strokeWidth: z.number().min(0).max(50).describe("mm"), dashed: z.boolean(), radius: z.number().min(0).max(500),
+  shape: z.enum(SHAPES).describe("line läuft waagerecht durch die Mitte des Rahmens; Rahmenhöhe 2 mm genügt"), fill: color.nullable(), stroke: color, strokeWidth: z.number().min(0).max(50).describe("mm"), dashed: z.boolean(), radius: z.number().min(0).max(500), frame: framePart,
 };
 const ornamentOnly = {
   ornament: z.string().max(40).describe("Kennung aus list_design_options"), svg: z.string().max(60_000).describe("eigene Grafik als SVG-Quelltext statt eines Ornaments aus dem Katalog; übernommen werden nur die Umrisse in einer Farbe"), color, flip: z.boolean().describe("gespiegelt"),
@@ -135,8 +138,14 @@ function wrongFields(set: object, type: Element["type"]) {
   if (alien.length) fail(`${alien.join(", ")} gibt es beim Typ „${NAMES[type]}“ nicht.`);
 }
 
+function frameFor(el: PhotoElement | ShapeElement, want: Partial<Frame> | null, book: Book): Frame | null {
+  if (!want) return null;
+  const kind = want.kind ?? el.frame?.kind ?? styleFrame(book.style);
+  return { ...(el.frame?.kind === kind ? el.frame : makeFrame(book.style, kind, el)), ...want, kind };
+}
+
 function patch(el: Element, set: Fields, asset: (key: string) => Asset, book: Book): Element {
-  const { layer, photo, crop, effects, polaroid, caption, role, svg, ...rest } = set;
+  const { layer, photo, crop, effects, polaroid, frame, caption, role, svg, ...rest } = set;
   void layer;
   if (el.type === "text") return { ...el, ...(role ? roleProps(book.style, role) : {}), ...(role === undefined ? {} : { role }), ...rest } as Element;
   if (el.type === "ornament") {
@@ -146,8 +155,16 @@ function patch(el: Element, set: Fields, asset: (key: string) => Asset, book: Bo
       return { ...el, ...rest, ornament: "own", art: svgToArt(svg) } as Element;
     } catch (e) { return fail((e as Error).message); }
   }
-  if (el.type === "shape") return { ...el, ...rest } as Element;
+  if (el.type === "shape") {
+    const next = { ...el, ...rest } as ShapeElement;
+    if (frame && next.shape !== "rect") fail("Einen Schmuckrahmen (frame) gibt es nur bei der Form rect.");
+    return frame === undefined ? next : { ...next, frame: frameFor(next, frame, book) };
+  }
   const next = { ...el, ...rest, effects: { ...el.effects, ...effects } } as PhotoElement;
+  if (polaroid && frame) fail("Bitte nur einen Rahmen angeben: polaroid oder frame.");
+  if (frame !== undefined) next.frame = frameFor(next, frame, book);
+  if (frame) next.polaroid = null;
+  if (polaroid) next.frame = null;
   if (polaroid !== undefined) next.polaroid = polaroid && { ...POLAROID, side: Math.round(next.w * 5) / 100, bottom: Math.round(next.w * 20) / 100, ...el.polaroid, ...polaroid };
   if (caption !== undefined) next.caption = caption && { text: "", ...captionStyle(book.style), ...el.caption, ...caption };
   if (caption?.text && !next.polaroid) fail("Eine Bildunterschrift (caption) braucht den Sofortbild-Rahmen (polaroid). Sonst nimm ein Textelement.");
@@ -192,7 +209,7 @@ export function editElements(book: Book, o: z.infer<z.ZodObject<typeof editInput
       switch (type) {
         case "photo": return { ...PHOTO_DEFAULTS, ...base, type, border: { ...PHOTO_DEFAULTS.border }, assetId: null, crop: { cx: 0.5, cy: 0.5, zoom: 1 }, effects: { ...NO_EFFECTS } };
         case "text": return { ...TEXT_DEFAULTS, ...base, type, text: "", font: mainFont(book), sizePt: 14, color: readable(target.background) };
-        case "shape": return { ...base, type, shape: "rect", fill: null, stroke: colors.accent, strokeWidth: 0.3, dashed: false, radius: 0 };
+        case "shape": return { ...base, type, shape: "rect", fill: null, stroke: colors.accent, strokeWidth: 0.3, dashed: false, radius: 0, frame: null };
         case "ornament": return { ...base, type, ornament, art: null, color: colors.ornament, flip: false };
       }
     };
@@ -252,6 +269,7 @@ export const designInput = z.object({
   page: pageNumber.describe("bei Doppelseiten eine der beiden Seiten"),
   design: z.string().describe("Kennung einer Gestaltung aus list_design_options"),
   photos: z.array(z.string()).max(MAX_PHOTOS).describe("Foto-Kennungen in der Reihenfolge der Gestaltung, das große Foto zuerst"),
+  frame: z.enum(FRAMES).optional().describe("Schmuckrahmen statt der Sofortbilder; ohne Angabe wie in der Gestaltung vorgesehen"),
   texts: z.object({ overline: z.string().max(200), title: z.string().max(200), subtitle: z.string().max(400), body: z.string().max(4000), caption: z.string().max(300) }).partial().strict().default({}).describe("Texte je Rolle; weggelassene Rollen bleiben leer"),
 }).strict();
 export function applyDesigns(book: Book, list: z.infer<typeof designInput>[], asset: (key: string) => Asset, makeId: () => string, metrics: GetMetrics): { book: Book; tight: { seite: number; text: string }[] } {
@@ -270,7 +288,7 @@ export function applyDesigns(book: Book, list: z.infer<typeof designInput>[], as
       if (done.has(i)) fail(`Seite ${i + 1} kommt mehrfach vor.`);
       done.add(i);
     }
-    const r = placeDesign({ ...book, pages }, want.page - 1, { design, photos: want.photos.map(asset), texts: want.texts, makeId, metrics });
+    const r = placeDesign({ ...book, pages }, want.page - 1, { design, photos: want.photos.map(asset), texts: want.texts, frame: want.frame, makeId, metrics });
     pages = r.pages;
     tight.push(...r.tight.map((text) => ({ seite: want.page, text })));
   }
