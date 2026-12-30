@@ -72,7 +72,7 @@ export default function Preview({ book, fonts }: { book: ShelfBook; fonts: Custo
     <div className="flex min-h-0 flex-1 flex-col" data-testid="preview" data-ready={ready}>
       {webgl === false && (
         // Ohne WebGL bleiben die Bilder der Doppelseite
-        <div className="flex min-h-0 flex-1 items-center justify-center p-4">
+        <div className="flex min-h-0 flex-1 items-center justify-center px-4 py-20">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {(step === 0 || step === max ? ["cover" as const] : pages).map((p) => <img key={p} src={sheetUrl(book, p)} alt={label} className="max-h-full min-w-0 object-contain shadow-lg" />)}
         </div>
@@ -94,7 +94,7 @@ export default function Preview({ book, fonts }: { book: ShelfBook; fonts: Custo
           </Canvas>
         </div>
       )}
-      <div className="flex shrink-0 items-center justify-center gap-3 p-3">
+      <div className="glass absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-full p-2">
         <button className="btn" disabled={step === 0} onClick={() => go(step - 1)}>← Zurück</button>
         <span className="min-w-36 text-center tabular-nums" role="status" data-testid="preview-label">{label}</span>
         <button className="btn" disabled={step === max} onClick={() => go(step + 1)}>Weiter →</button>

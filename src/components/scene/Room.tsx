@@ -1,16 +1,18 @@
 "use client";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import Link from "next/link";
+import { logoutAction } from "@/app/actions";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { FORMATS } from "@/lib/book/presets";
 import type { ShelfBook } from "@/lib/library";
-import { DeleteProject } from "../DeleteProject";
+import { api } from "@/lib/fetcher";
 import { Figure, type FigureState } from "./Figure";
 import { coverSlices, sheetUrl, useSpineTexture } from "./spine";
 import { useReducedMotion } from "./support";
 import { useCanvasTexture, useTextures } from "./textures";
+import { Arrow, Bin, Cards, Check, Door, Gear, OpenBook, Pebble, Pencil, Plate, Plug, Thing } from "./Things";
 
 type Vec = [number, number, number];
 const SHELF = { x: 0.65, width: 7, z: -2.4, depth: 1.4 };
@@ -34,13 +36,16 @@ function arrange(books: ShelfBook[]): Slot[][] {
   return shelves;
 }
 
-export default function Room({ books, held, connected, hasAccess, onAgent }: { books: ShelfBook[]; held: string | null; connected: boolean; hasAccess: boolean; onAgent: () => void }) {
+export default function Room({ books, held, connected, hasAccess, username, onAgent, onList }: { books: ShelfBook[]; held: string | null; connected: boolean; hasAccess: boolean; username: string; onAgent: () => void; onList: () => void }) {
   const router = useRouter();
   const still = useReducedMotion();
   const [selected, setSelected] = useState<string | null>(null);
   const [hover, setHover] = useState<{ id: string; text: string } | null>(null);
   const [wantedShelf, setShelf] = useState(0);
   const [ready, setReady] = useState(false);
+  const [asked, setAsked] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const logout = useRef<HTMLFormElement>(null);
   const shelves = useMemo(() => arrange(books), [books]);
   const shelf = Math.min(wantedShelf, shelves.length - 1);
   const chosen = books.find((b) => b.id === selected);
@@ -62,7 +67,15 @@ export default function Room({ books, held, connected, hasAccess, onAgent }: { b
     if (at >= 0) setShelf(at);
   };
   const open = (format: string) => router.push(`/projects/new?format=${format}`);
+  const settings = () => router.push("/settings");
+  const signOut = () => logout.current?.requestSubmit();
+  const asking = !!chosen && asked === chosen.id;
+  const remove = (id: string) => api(`/api/projects/${id}`, { method: "DELETE" }).then(() => { setError(""); router.refresh(); }, (e: Error) => setError(e.message));
+  const page = (to: number) => { setSelected(null); setShelf(to); };
   const sr = "btn sr-only focus:not-sr-only focus:pointer-events-auto focus:!inline-flex focus:!px-3 focus:!py-1.5";
+  /** Zeigen und Tastaturfokus heben denselben Gegenstand hervor. */
+  const focus = (id: string, text: string) => ({ onFocus: () => setHover({ id, text }), onBlur: () => setHover(null) });
+  const thing = (id: string, text: string) => ({ still, hovered: hover?.id === id, onHover: pointing(id, text) });
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden" data-testid="room" data-figure={state} data-ready={ready ? 1 : 0}>
@@ -80,38 +93,85 @@ export default function Room({ books, held, connected, hasAccess, onAgent }: { b
         ))}
         <Figure state={state} book={inHand} position={FIGURE} still={still} hovered={hover?.id === "agent"}
           onHover={pointing("agent", agentLabel)} onClick={onAgent} onBook={() => inHand && select(inHand.id)} />
+
+        <Thing position={[-4.3, 4.55, -2.95]} label="Einstellungen" labelAt={[0, -0.62, 0.3]} onClick={settings} {...thing("settings", "Einstellungen")}>
+          <Gear />
+        </Thing>
+        <Thing position={[-4.3, 3.2, -2.95]} label="Liste" onClick={onList} {...thing("list", "Als Liste anzeigen")}>
+          <Pebble /><Cards />
+        </Thing>
+        <Thing position={[5.65, 0, -3.12]} label="Abmelden" labelAt={[0, 3.34, 0.2]} onClick={signOut} {...thing("logout", `${username} abmelden`)}>
+          <Door />
+        </Thing>
+        {!connected && (
+          <Thing position={[TABLE.x, TABLE.y + 0.95, TABLE.z]} label="Immich verbinden" onClick={settings} {...thing("immich", "Verbinde zuerst deinen Immich-Zugang")}>
+            <Pebble tint="#c7f0e4" /><Plug />
+          </Thing>
+        )}
+        {shelves.length > 1 && [-1, 1].map((side) => (side < 0 ? shelf > 0 : shelf < shelves.length - 1) && (
+          <Thing key={side} position={[SHELF.x + side * 3.3, 2.75, SHELF.z + 1]} label={`Regal ${shelf + 1 + side} von ${shelves.length}`}
+            onClick={() => page(shelf + side)} {...thing(`shelf${side}`, side < 0 ? "Voriges Regal" : "Nächstes Regal")}>
+            <Pebble /><Arrow left={side < 0} />
+          </Thing>
+        ))}
+        {chosen && (
+          <group>
+            <Plate position={[-1.15, 3.9, 1.5]} height={0.34} lines={[
+              chosen.title.length > 28 ? `${chosen.title.slice(0, 27)}…` : chosen.title,
+              `${chosen.inside} Seiten${chosen.print.cover ? ", mit Umschlag" : ""}`,
+              `${chosen.print.width} × ${chosen.print.height} mm`,
+              `geändert ${chosen.updated}`,
+            ]} />
+            <Thing position={[2.5, 4.55, 1.6]} label="Bearbeiten" labelAt={[0.95, 0, 0]} onClick={() => router.push(`/projects/${chosen.id}`)} {...thing("edit", "Bearbeiten")}>
+              <Pebble tint="#fde7b0" /><Pencil />
+            </Thing>
+            <Thing position={[2.5, 3.77, 1.6]} label="Durchblättern" labelAt={[1.05, 0, 0]} onClick={() => router.push(`/projects/${chosen.id}/preview`)} {...thing("leaf", "Durchblättern")}>
+              <Pebble /><OpenBook />
+            </Thing>
+            <Thing position={[2.5, 2.99, 1.6]} label={asking ? "Endgültig löschen" : "Löschen"} labelAt={[asking ? 1.2 : 0.85, 0, 0]} danger
+              onClick={() => (asking ? remove(chosen.id) : setAsked(chosen.id))} {...thing("delete", asking ? "Endgültig löschen" : "Löschen")}>
+              <Pebble tint="#ffd2cc" /><Bin />
+            </Thing>
+            <Thing position={[2.5, 2.21, 1.6]} label={asking ? "Behalten" : "Zurück ins Regal"} labelAt={[asking ? 0.85 : 1.15, 0, 0]}
+              onClick={() => (asking ? setAsked(null) : setSelected(null))} {...thing("back", asking ? "Behalten" : "Zurück ins Regal")}>
+              <Pebble tint={asking ? "#c7f0d8" : "#dbeafe"} />{asking ? <Check /> : <Arrow left />}
+            </Thing>
+          </group>
+        )}
       </Canvas>
 
+      <form ref={logout} action={logoutAction} className="hidden" />
       <ul className="pointer-events-none absolute left-3 top-2 flex flex-col items-start gap-1" aria-label="Gegenstände im Raum">
         <li><button className={sr} onClick={onAgent} onFocus={() => setHover({ id: "agent", text: agentLabel })} onBlur={() => setHover(null)}>KI-Agent: MCP-Zugang</button></li>
         {books.map((b) => <li key={b.id}><button className={sr} onClick={() => select(b.id)}>Buch „{b.title}“</button></li>)}
         {connected && FORMATS.map((f) => <li key={f.id}><button className={sr} onClick={() => open(f.id)} onFocus={() => setHover({ id: f.id, text: `Neues Buch: ${f.name}` })} onBlur={() => setHover(null)}>Neues Buch im Format {f.name}</button></li>)}
+        {!connected && <li><button className={sr} onClick={settings} {...focus("immich", "Immich verbinden")}>Immich verbinden</button></li>}
+        {shelves.length > 1 && (
+          <>
+            <li><button className={sr} disabled={shelf === 0} onClick={() => page(shelf - 1)} {...focus("shelf-1", "Voriges Regal")}>Voriges Regal</button></li>
+            <li><button className={sr} disabled={shelf === shelves.length - 1} onClick={() => page(shelf + 1)} {...focus("shelf1", "Nächstes Regal")}>Nächstes Regal</button></li>
+          </>
+        )}
+        <li><button className={sr} onClick={onList} {...focus("list", "Als Liste anzeigen")}>Liste</button></li>
+        <li><button className={sr} onClick={settings} {...focus("settings", "Einstellungen")}>Einstellungen</button></li>
+        <li><button className={sr} onClick={signOut} {...focus("logout", "Abmelden")}>Abmelden</button></li>
       </ul>
 
-      {hover && <p className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-panel/90 px-4 py-1.5 font-medium shadow" aria-hidden="true">{hover.text}</p>}
-      {books.length === 0 && connected && <p className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-panel/90 px-4 py-1.5 shadow">Das Regal ist noch leer. Nimm dir ein Blanko vom Tisch.</p>}
+      {hover && <p className="glass pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full px-5 py-2 font-medium" aria-hidden="true">{hover.text}</p>}
+      {books.length === 0 && connected && <p className="glass pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-full px-5 py-2">Das Regal ist noch leer. Nimm dir ein Blanko vom Tisch.</p>}
+      {error && <p role="alert" className="glass absolute left-1/2 top-4 -translate-x-1/2 rounded-full px-5 py-2 text-danger">{error}</p>}
 
       {chosen && (
-        <aside className="card absolute right-4 top-3 w-64 space-y-3 p-4 shadow-lg" aria-label={`Buch ${chosen.title}`}>
-          <div>
-            <h2 className="text-lg font-semibold break-words">{chosen.title}</h2>
-            <p className="text-muted">{chosen.inside} Seiten, {chosen.print.width} × {chosen.print.height} mm{chosen.print.cover && ", mit Umschlag"}<br />geändert {chosen.updated}</p>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Link href={`/projects/${chosen.id}`} className="btn btn-primary">Bearbeiten</Link>
-            <Link href={`/projects/${chosen.id}/preview`} className="btn">Durchblättern</Link>
-            <DeleteProject key={chosen.id} id={chosen.id} />
-            <button className="btn" onClick={() => setSelected(null)}>Zurück ins Regal</button>
-          </div>
+        <aside className="pointer-events-none absolute right-3 top-2 flex flex-col items-end gap-1" aria-label={`Buch ${chosen.title}`}>
+          <h2 className="sr-only">{chosen.title}: {chosen.inside} Seiten, {chosen.print.width} × {chosen.print.height} mm{chosen.print.cover && ", mit Umschlag"}, geändert {chosen.updated}</h2>
+          <Link href={`/projects/${chosen.id}`} className={sr} {...focus("edit", "Bearbeiten")}>Bearbeiten</Link>
+          <Link href={`/projects/${chosen.id}/preview`} className={sr} {...focus("leaf", "Durchblättern")}>Durchblättern</Link>
+          {asking
+            ? <button className={sr} onClick={() => remove(chosen.id)} {...focus("delete", "Endgültig löschen")}>Endgültig löschen</button>
+            : <button className={sr} onClick={() => setAsked(chosen.id)} {...focus("delete", "Löschen")}>Löschen</button>}
+          {asking && <button className={sr} onClick={() => setAsked(null)} {...focus("back", "Behalten")}>Behalten</button>}
+          <button className={sr} onClick={() => setSelected(null)} {...focus("back", "Zurück ins Regal")}>Zurück ins Regal</button>
         </aside>
-      )}
-
-      {shelves.length > 1 && (
-        <div className="absolute bottom-3 right-4 flex items-center gap-2 rounded-full bg-panel/90 p-1 shadow">
-          <button className="btn" disabled={shelf === 0} onClick={() => { setSelected(null); setShelf(shelf - 1); }}>←</button>
-          <span className="tabular-nums">Regal {shelf + 1} von {shelves.length}</span>
-          <button className="btn" disabled={shelf === shelves.length - 1} onClick={() => { setSelected(null); setShelf(shelf + 1); }}>→</button>
-        </div>
       )}
     </div>
   );
@@ -126,7 +186,7 @@ function Rig({ still, onReady }: { still: boolean; onReady: () => void }) {
   useFrame(({ camera, pointer }, delta) => {
     const h = home.current;
     const t = Math.tan((32 * Math.PI) / 360);
-    const distance = Math.max(3.15 / t, 4.75 / (t * (size.width / size.height))) + 1.2;
+    const distance = Math.max(3.15 / t, 5.7 / (t * (size.width / size.height))) + 1.2;
     h.position.set(0, 0.34, 0.94).multiplyScalar(distance).add(h.target);
     h.wanted.copy(h.position);
     if (!still) { h.wanted.x += pointer.x * 0.35; h.wanted.y += pointer.y * 0.18; }
@@ -175,7 +235,7 @@ function Scenery() {
       {[-1, 1].map((side) => <Block key={side} size={[0.12, top, SHELF.depth]} position={[SHELF.x + side * (SHELF.width / 2 + 0.06), top / 2, SHELF.z]} color="#7a5233" />)}
       {[...ROWS, top].map((y) => <Block key={y} size={[SHELF.width + 0.24, 0.1, SHELF.depth]} position={[SHELF.x, y - 0.05, SHELF.z]} color="#8a5e3b" />)}
 
-      <group position={[4.9, 0, -1.4]}>
+      <group position={[-5.2, 0, -2.2]}>
         <mesh position={[0, 0.35, 0]} castShadow>
           <cylinderGeometry args={[0.32, 0.24, 0.7, 24]} />
           <meshStandardMaterial color="#b4623f" />

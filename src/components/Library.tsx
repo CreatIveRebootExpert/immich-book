@@ -8,6 +8,7 @@ import type { CustomFont } from "@/lib/fonts/catalog";
 import type { ShelfBook } from "@/lib/library";
 import type { Access } from "./AgentAccess";
 import { DeleteProject } from "./DeleteProject";
+import { Header } from "./Header";
 import { AgentPanel } from "./scene/AgentPanel";
 import { useNarrow, useWebgl } from "./scene/support";
 
@@ -21,7 +22,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 const stored = () => localStorage.getItem(KEY) as View | null;
 const choose = (v: View) => { localStorage.setItem(KEY, v); listeners.forEach((l) => l()); };
 
-export function Library({ books, access, endpoint, held, connected, fonts }: { books: ShelfBook[]; access: Access[]; endpoint: string; held: string | null; connected: boolean; fonts: CustomFont[] }) {
+export function Library({ books, access, endpoint, held, connected, username, fonts }: { books: ShelfBook[]; access: Access[]; endpoint: string; held: string | null; connected: boolean; username: string; fonts: CustomFont[] }) {
   // Vor den Effekten der Kinder, die schon die Schrift des Buchrückens laden
   setCustomFonts(fonts);
   const router = useRouter();
@@ -37,28 +38,37 @@ export function Library({ books, access, endpoint, held, connected, fonts }: { b
     return () => clearInterval(timer);
   }, [router]);
 
+  const panel = agent && <AgentPanel access={access} endpoint={endpoint} onClose={() => setAgent(false)} />;
+
+  // Der Raum füllt das Fenster; alle Knöpfe sind dort Gegenstände.
+  if (view !== "list") return (
+    <main className="flex h-dvh min-h-[520px] flex-col">
+      <h1 className="sr-only">Meine Bücher</h1>
+      {view === "room" && <Room books={books} held={held} connected={connected} hasAccess={access.some((a) => !a.expired)} username={username} onAgent={() => setAgent(true)} onList={() => choose("list")} />}
+      {panel}
+    </main>
+  );
   return (
-    <main className={view === "room" ? "flex h-[calc(100dvh-3.5rem)] min-h-[520px] flex-col" : "mx-auto max-w-6xl px-4 py-6"}>
-      <div className={`flex flex-wrap items-center gap-2 ${view === "room" ? "px-4 py-3" : "mb-5"}`}>
-        <h1 className="mr-auto text-2xl font-semibold">Meine Bücher</h1>
-        {webgl && (
-          <div className="flex gap-1" role="group" aria-label="Ansicht">
-            <button className="btn" aria-pressed={view === "room"} onClick={() => choose("room")}>Raum</button>
-            <button className="btn" aria-pressed={view === "list"} onClick={() => choose("list")}>Liste</button>
+    <>
+      <Header username={username} />
+      <main className="mx-auto max-w-6xl px-4 py-6">
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          <h1 className="mr-auto text-2xl font-semibold">Meine Bücher</h1>
+          {webgl && (
+            <div className="flex gap-1" role="group" aria-label="Ansicht">
+              <button className="btn" aria-pressed={false} onClick={() => choose("room")}>Raum</button>
+              <button className="btn" aria-pressed={true}>Liste</button>
+            </div>
+          )}
+          <button className="btn" onClick={() => setAgent(true)}>KI-Agent</button>
+          {connected && <Link href="/projects/new" className="btn btn-primary">Neues Buch</Link>}
+        </div>
+        {!connected && (
+          <div className="card mb-5 p-5">
+            <p className="mb-3">Verbinde zuerst deinen Immich-Zugang, damit deine Alben zur Auswahl stehen.</p>
+            <Link href="/settings" className="btn btn-primary">Immich verbinden</Link>
           </div>
         )}
-        {view === "list" && <button className="btn" onClick={() => setAgent(true)}>KI-Agent</button>}
-        {connected && <Link href="/projects/new" className="btn btn-primary">Neues Buch</Link>}
-      </div>
-      {!connected && (
-        <div className={`card p-5 ${view === "room" ? "mx-4 mb-3 flex flex-wrap items-center gap-3" : "mb-5"}`}>
-          <p className={view === "room" ? "" : "mb-3"}>Verbinde zuerst deinen Immich-Zugang, damit deine Alben zur Auswahl stehen.</p>
-          <Link href="/settings" className="btn btn-primary">Immich verbinden</Link>
-        </div>
-      )}
-      {view === "room" && <Room books={books} held={held} connected={connected} hasAccess={access.some((a) => !a.expired)} onAgent={() => setAgent(true)} />}
-      {view === "list" && (
-        <>
           {books.length === 0 && connected && <p className="text-muted">Noch kein Buch angelegt.</p>}
           <ul className="space-y-2">
             {books.map((b) => (
@@ -72,9 +82,8 @@ export function Library({ books, access, endpoint, held, connected, fonts }: { b
               </li>
             ))}
           </ul>
-        </>
-      )}
-      {agent && <AgentPanel access={access} endpoint={endpoint} onClose={() => setAgent(false)} />}
-    </main>
+      </main>
+      {panel}
+    </>
   );
 }

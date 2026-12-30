@@ -1,4 +1,3 @@
-import { Header } from "@/components/Header";
 import { Library } from "@/components/Library";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -15,9 +14,6 @@ export default async function HomePage() {
     db.font.findMany({ where: { ownerId: user.id }, select: { id: true, family: true, format: true } }),
   ]);
   return (
-    <>
-      <Header username={user.username} />
-      <Library books={projects.map(shelfBook)} access={access} endpoint={`${env.appUrl}/api/mcp`} held={held} connected={!!user.immichKeyEnc} fonts={fonts} />
-    </>
+    <Library books={projects.map(shelfBook)} access={access} endpoint={`${env.appUrl}/api/mcp`} held={held} connected={!!user.immichKeyEnc} username={user.username} fonts={fonts} />
   );
 }

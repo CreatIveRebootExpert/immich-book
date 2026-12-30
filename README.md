@@ -28,11 +28,11 @@ Jeder Nutzer hinterlegt in den Einstellungen einen eigenen API-Key. Nötig sind 
 
 ## Startseite
 
-Die Startseite ist ein Raum: Im Regal stehen deine Bücher, auf dem Tisch liegt je Format ein Blanko für ein neues. Ein Klick auf ein Buch zieht es heraus (Bearbeiten, Durchblättern, Löschen). Die Holzfigur ist dein KI-Agent; ein Klick auf sie öffnet den MCP-Zugang. Hat ein Agent in den letzten 10 Minuten ein Buch geändert, hält sie es in der Hand.
+Die Startseite ist ein Raum, der das ganze Fenster füllt: Im Regal stehen deine Bücher, auf dem Tisch liegt je Format ein Blanko für ein neues. Ein Klick auf ein Buch zieht es heraus (Bearbeiten, Durchblättern, Löschen). Auch die übrigen Knöpfe sind Gegenstände: das Zahnrad für die Einstellungen, der Karteikasten für die Liste, die Tür zum Abmelden. Die Holzfigur ist dein KI-Agent; ein Klick auf sie öffnet den MCP-Zugang. Hat ein Agent in den letzten 10 Minuten ein Buch geändert, hält sie es in der Hand.
 
-„Durchblättern“, im Editor „3D-Vorschau“, zeigt das Buch zum Blättern: ziehen, klicken oder Pfeiltasten.
+„Durchblättern“, im Editor „3D-Vorschau“, zeigt das Buch mit festem, überstehendem Einband aufgeschlagen wie ein echtes: Die leichtere Hälfte steht schräg, die Seiten laufen in den Falz, darunter der runde Rücken mit Kapitalband. Blättern durch Ziehen, Klicken oder Pfeiltasten.
 
-Oben rechts wechselst du zwischen „Raum“ und „Liste“. Auf schmalen Fenstern und ohne WebGL ist die Liste voreingestellt.
+Zwischen Raum und Liste wechselst du im Raum mit dem Karteikasten, in der Liste mit „Raum“. Auf schmalen Fenstern und ohne WebGL ist die Liste voreingestellt.
 
 ## Neues Buch
 

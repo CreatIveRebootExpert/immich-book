@@ -196,3 +196,12 @@ Belege: `series.test.ts`, `9-assistent.spec.ts`, `5-claude.spec.ts`.
 - [ ] Flüssig auf dem eigenen Rechner und Tablet
 
 Belege: `10-bibliothek.spec.ts`; Sichtprüfung per Bildschirmfoto mit dem Test-Immich.
+
+### Nachtrag: Vollbild, Liquid-Design, gebundenes Buch
+
+- [x] Der Raum füllt das Fenster; Einstellungen (Zahnrad), Liste (Karteikasten), Abmelden (Tür), Immich verbinden (Stecker), Regalwechsel und die Aktionen am Buch sind 3D-Gegenstände, per Tastatur weiter erreichbar
+- [x] Liquid-Design für Knöpfe, Karten, Felder, Kopfzeilen und Dialoge der ganzen App
+- [x] 3D-Vorschau mit hartem, überstehendem Einband, V-förmig aufgeschlagen: die leichtere Hälfte angehoben, Seiten in den Falz, gerundeter Rücken mit Kapitalband
+- [ ] Gefällt mit den eigenen Büchern (Sichtprüfung)
+
+Belege: `10-bibliothek.spec.ts`; Sichtprüfung per Bildschirmfoto mit dem Test-Immich.

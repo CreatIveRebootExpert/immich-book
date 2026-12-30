@@ -14,8 +14,8 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
   if (!p) notFound();
   const fonts = await db.font.findMany({ where: { ownerId: user.id }, select: { id: true, family: true, format: true } });
   return (
-    <div className="flex h-screen flex-col">
-      <header className="flex shrink-0 items-center gap-3 border-b border-line bg-panel px-4 py-2.5">
+    <div className="relative flex h-dvh flex-col">
+      <header className="glass absolute inset-x-3 top-3 z-10 flex items-center gap-3 rounded-full px-3 py-2">
         <Link href="/" className="btn">Bücher</Link>
         <h1 className="truncate text-base font-semibold">{p.title}</h1>
         <Link href={`/projects/${p.id}`} className="btn btn-primary ml-auto">Bearbeiten</Link>

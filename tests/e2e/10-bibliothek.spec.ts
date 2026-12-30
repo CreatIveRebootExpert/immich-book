@@ -60,8 +60,8 @@ test("Raum: Buch aus dem Regal nehmen, Blanko vom Tisch wählen", async ({ page 
   const panel = page.getByRole("complementary", { name: "Buch Im Regal" });
   await expect(panel.getByRole("link", { name: "Bearbeiten" })).toHaveAttribute("href", `/projects/${id}`);
   await expect(panel.getByRole("link", { name: "Durchblättern" })).toHaveAttribute("href", `/projects/${id}/preview`);
-  await panel.getByRole("button", { name: "Löschen" }).click();
-  await panel.getByRole("button", { name: "Endgültig löschen" }).click();
+  await panel.getByRole("button", { name: "Löschen", exact: true }).press("Enter");
+  await panel.getByRole("button", { name: "Endgültig löschen" }).press("Enter");
   await expect(page.getByRole("button", { name: "Buch „Im Regal“" })).toHaveCount(0);
   await expect(panel).toHaveCount(0);
 
@@ -116,7 +116,10 @@ test("Liste: umschaltbar, bleibt gemerkt und ist auf schmalen Fenstern voreinges
   const id = await createBook(page, { title: "In der Liste" });
   await page.goto("/");
   await shown(page);
-  await page.getByRole("button", { name: "Liste", exact: true }).click();
+  // Im Raum gibt es keine Kopfzeile: Alles ist ein Gegenstand, per Tastatur erreichbar.
+  await expect(page.locator("header")).toHaveCount(0);
+  for (const name of ["Einstellungen", "Abmelden"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(1);
+  await press(page, "Liste");
   await expect(room(page)).toHaveCount(0);
   await expect(page.getByRole("link", { name: "In der Liste" })).toHaveAttribute("href", `/projects/${id}`);
   await page.reload();

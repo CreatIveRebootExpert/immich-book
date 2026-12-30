@@ -10,7 +10,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
   }, []);
   return (
     <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose(); }} onKeyDown={(e) => e.stopPropagation()} aria-label={title}
-      className={`m-auto max-h-[90vh] w-full overflow-y-auto rounded-xl bg-panel p-0 text-ink backdrop:bg-black/40 ${wide ? "max-w-4xl" : "max-w-xl"}`}>
+      className={`m-auto max-h-[90vh] w-full overflow-y-auto rounded-3xl border border-white/70 bg-panel/85 p-0 text-ink shadow-2xl backdrop-blur-2xl backdrop:bg-black/30 ${wide ? "max-w-4xl" : "max-w-xl"}`}>
       <div className="sticky top-0 z-10 flex items-center border-b border-line bg-panel px-5 py-3">
         <h2 className="text-lg font-semibold">{title}</h2>
         <button className="btn btn-icon ml-auto" onClick={onClose} aria-label="Schließen">✕</button>
