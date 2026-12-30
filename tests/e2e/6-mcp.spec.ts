@@ -146,6 +146,27 @@ test("M8: ohne Freigabe enthält keine Antwort Bilder, Namen, Dateinamen oder Im
   expect((await sharp(Buffer.from(photos[1].data!, "base64")).metadata()).exif).toBeUndefined();
 });
 
+test("M8: Seitenzahlen folgen bei eigenem Umschlag dem Editor", async ({ page }) => {
+  const a = await agent(page);
+  const { druckvorlagen } = await a.call("list_design_options");
+  const { cover } = druckvorlagen[0].settings;
+  const made = await a.call("create_book", { title: "Mit Umschlag", album: SMALL, page_count: 8, print: { cover: { ...cover, spine: 12 } } });
+  const { book } = made;
+  expect(made).toMatchObject({ seiten: 8, umschlag: ["titel", "rueckseite"] });
+  const add = (p: number | string, text: string) => ({ page: p, type: "text", x: 30, y: 30, w: 80, h: 20, text });
+  const r = await a.call("edit_elements", { book, revision: made.revision, add: [add(1, "Innen"), add("titel", "Außen")] });
+  expect(r.geaenderte_seiten).toEqual(["titel", 1]);
+  expect(r.neu.map((x: { seite: unknown }) => x.seite)).toEqual(["titel", 1]);
+  expect((await a.call("read_book", { book })).seiten.map((s: { seite: unknown }) => s.seite)).toEqual(["titel", "rueckseite", 1, 2, 3, 4, 5, 6, 7, 8]);
+  expect((await a.call("read_page", { book, page: 1 })).elemente[0].text).toBe("Innen");
+  expect((await a.call("check_book", { book })).meldungen.map((m: { seite?: unknown }) => m.seite)).toContain(8);
+  expect(await a.error("read_page", { book, page: 9 })).toContain("8 Innenseiten");
+  await open(page, book);
+  await expect(page.locator('[data-page="0"]').getByText("Außen")).toBeVisible();
+  await page.getByRole("button", { name: "Seite 1", exact: true }).click();
+  await expect(page.locator('[data-page="2"]').getByText("Innen")).toBeVisible();
+});
+
 test("M8: gesperrte Seiten, Revisionen und Zwischenstand", async ({ page }) => {
   const a = await agent(page);
   const book = await createBook(page, { title: "Gesperrt", pages: 6 });

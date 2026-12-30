@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSheets } from "../export/sheets";
 import { preflight } from "../export/preflight";
-import { printInput, setPrint, changePages } from "../mcp/edits";
+import { arrange, changePages, editElements, fillPages, finish, pageIndex, pageNumber, pageRef, pagesInput, printInput, setBackground, setPrint } from "../mcp/edits";
 import { designPages, DESIGNS } from "../design/layouts";
 import { FALLBACK } from "../render/text";
 import { pageLabel, reformat, spreadLabel, wholeCover } from "./cover";
@@ -78,6 +78,44 @@ it("schützt den Umschlag vor dem Agenten und behält ungenannte Druckvorgaben",
   const next = setPrint(book, printInput.parse({ targetDpi: 250 }), makeId);
   expect(next.print).toEqual({ ...book.print, targetDpi: 250 });
   expect(next.pages).toHaveLength(10);
-  expect(() => changePages(book, { action: "remove", pages: [1, 2, 3, 4] }, makeId)).toThrow(/Umschlag/);
+  const ids = (b: Book) => b.pages.map((p) => p.id);
+  expect(ids(changePages(book, { action: "remove", pages: [1, 2, 3, 4] }, makeId))).toEqual(ids(book).filter((_, i) => i < 2 || i > 5));
+  expect(ids(changePages(book, { action: "add", count: 4, after: 0 }, makeId)).slice(0, 2)).toEqual(ids(book).slice(0, 2));
+  expect(ids(changePages(book, { action: "add", count: 4, after: 0 }, makeId)).slice(6)).toEqual(ids(book).slice(2));
+  expect(ids(changePages(book, { action: "move", page: 1, to: 2 }, makeId)).slice(0, 4)).toEqual([0, 1, 3, 2].map((i) => ids(book)[i]));
+  expect(pagesInput.safeParse({ action: "remove", pages: ["titel"] }).success).toBe(false);
   expect(changePages(book, { action: "add", count: 4 }, makeId).pages).toHaveLength(14);
+});
+
+describe("Seitenangaben für Agenten", () => {
+  const book = newBook(print, 8, makeId);
+  const none = () => { throw new Error("kein Foto"); };
+  const color = { type: "color", color: "#123456" } as const;
+  const painted = (b: Book) => b.pages.flatMap((p, i) => (p.background.type === "color" && p.background.color === color.color ? [i] : []));
+  it("nennen jede Seite wie Editor und Vorschau", () => {
+    for (const b of [book, newBook(DEFAULT_PRINT, 8, makeId)]) b.pages.forEach((_, i) => {
+      const ref = pageRef(b.print, i);
+      expect(pageNumber.parse(ref)).toBe(ref);
+      expect(pageIndex(b, ref)).toBe(i);
+      expect(typeof ref === "number" ? `Seite ${ref}` : { titel: "Titelseite", rueckseite: "Rückseite" }[ref]).toBe(pageLabel(b.print, i));
+    });
+    expect(() => pageIndex(book, 9)).toThrow("8 Innenseiten");
+    expect(() => pageIndex(newBook(DEFAULT_PRINT, 8, makeId), "titel")).toThrow("keinen eigenen Umschlag");
+  });
+  it("treffen in jedem Werkzeug dieselbe Seite", () => {
+    expect(painted(setBackground(book, [1, "rueckseite"], color, none))).toEqual([1, 2]);
+    const filled = fillPages(book, [{ page: 1, photos: [], title: "Innen" }, { page: "titel", photos: [], title: "Außen" }], none, makeId, false);
+    expect(filled.pages.flatMap((p, i) => (p.elements.length ? [i] : []))).toEqual([0, 2]);
+    const added = editElements(book, { change: [], remove: [], add: [{ page: 3, type: "text", x: 20, y: 20, w: 50, h: 20, text: "Hallo" }] }, none, makeId);
+    expect(added.pages.flatMap((p, i) => (p.elements.length ? [i] : []))).toEqual([4]);
+    const locked = structuredClone(book);
+    locked.pages[2].locked = true;
+    expect(() => setBackground(locked, [1], color, none)).toThrow("Seite 1 ist gesperrt");
+    expect(() => finish(locked, { ...locked, pages: locked.pages.map((p) => ({ ...p, background: color })) })).toThrow("Seite 1 ist gesperrt");
+  });
+  it("lassen den Umschlag bei einem Seitenbereich in Ruhe, solange er nicht genannt ist", () => {
+    const before = setBackground(fillPages(book, [{ page: "titel", photos: [], title: "Bleibt" }], none, makeId, false), "all", color, none);
+    expect(arrange(before, [], "Neu", makeId, { to: 4 }).book.pages.slice(0, 2)).toEqual(before.pages.slice(0, 2));
+    expect(() => arrange(before, [], "Neu", makeId, { from: 4, to: 2 })).toThrow("Seite 4 liegt hinter Seite 2");
+  });
 });

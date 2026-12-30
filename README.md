@@ -123,6 +123,7 @@ Die App bringt einen MCP-Server unter `APP_URL/api/mcp` mit. Damit legt dein eig
 - Was der Agent liest, geht an den Anbieter seines Modells: Titel, Zeiten, Orte, Beschreibungen, Schlagworte. Bilder und Personennamen gibst du je Buch im Editor unter „Freigaben“ frei. Ohne Bildfreigabe gestaltet er allein nach Metadaten.
 - Verborgen werden nur Namen, die Immich als Person kennt.
 - Vor seinen ersten Änderungen entsteht ein Zwischenstand unter „Versionen“. Gesperrte Seiten ändert er nicht. Bücher, Konten und Schlüssel kann er nicht löschen.
+- Seitenzahlen sind dieselben wie im Editor. Ein eigener Umschlag zählt nicht mit, der Agent spricht ihn als „titel“ und „rueckseite“ an.
 - Ein offener Editor übernimmt Änderungen nach einigen Sekunden.
 - Außerhalb des eigenen Rechners nur über HTTPS nutzen, sonst reist das Token im Klartext.
 
