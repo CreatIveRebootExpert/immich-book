@@ -19,6 +19,7 @@ In `.env` außerdem setzen:
 | `IMMICH_URL` | Adresse von Immich, aus Sicht des Containers. Läuft es auf demselben Rechner: `http://host.docker.internal:2283` |
 | `APP_URL` | Adresse, unter der die App im Browser geöffnet wird. Weicht sie ab, werden Änderungen abgelehnt |
 | `APP_PORT` | Port auf dem Rechner, Standard 3100 |
+| `DATA_PATH` | Optional: absoluter Pfad eines Ordners für alle Daten. Ohne Angabe liegen sie im Volume `immich-book_data` |
 
 Außerhalb des Heimnetzes gehört ein Reverse-Proxy mit HTTPS davor.
 
@@ -147,6 +148,20 @@ docker compose start
 ```
 
 Wiederherstellen bei gestoppter App in ein leeres Volume: gleicher Befehl mit `tar xzf /sicherung/fotobuch.tgz -C /data`.
+
+Ist `DATA_PATH` gesetzt, steht in beiden Befehlen dieser Pfad anstelle von `immich-book_data`.
+
+### Daten in einen Ordner umziehen
+
+Der Ordner muss dem Nutzer 1000 gehören, unter dem die App läuft. Lege ihn auf ein lokales Dateisystem, nicht auf eine Netzwerkfreigabe: SQLite braucht verlässliche Dateisperren. Kopiere die Daten, bevor du `DATA_PATH` setzt, sonst startet die App mit einer leeren Datenbank.
+
+```sh
+docker compose stop
+mkdir -p /srv/immich-book && chown 1000:1000 /srv/immich-book
+docker run --rm -v immich-book_data:/alt:ro -v /srv/immich-book:/neu debian:bookworm-slim cp -a /alt/. /neu/
+```
+
+Trage dann `DATA_PATH=/srv/immich-book` in `.env` ein und starte mit `docker compose up -d`. Das alte Volume bleibt unverändert, bis du es selbst löschst.
 
 ## Aktualisieren
 

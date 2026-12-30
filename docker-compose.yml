@@ -15,6 +15,7 @@ services:
     # Chromium braucht mehr als die üblichen 64 MB
     shm_size: 1gb
     volumes:
-      - data:/data
+      # Ordner auf dem Server statt des Volumes: DATA_PATH setzen
+      - ${DATA_PATH:-data}:/data
 volumes:
   data:
