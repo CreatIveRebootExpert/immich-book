@@ -23,6 +23,21 @@ const HANDLES: [Handle, number, number, string][] = [
 ];
 const NONE: Guides = { x: [], y: [] };
 export const DRAG_TYPE = "application/x-immich-photo";
+/** Spielraum in Bildschirmpunkten, mit dem sich dünne Linien und Buchstaben greifen lassen */
+const REACH = 5;
+const AROUND = [[0, 0], ...[0, 45, 90, 135, 180, 225, 270, 315].map((a) => [Math.cos((a * Math.PI) / 180) * REACH, Math.sin((a * Math.PI) / 180) * REACH])];
+
+/**
+ * Elemente unter dem Zeiger, das zu greifende zuerst. Rahmen, Ornamente und Texte haben eine unsichtbare Fläche über ihre ganze Größe
+ * (`hitArea`); wo dort nichts gezeichnet ist, geht vor, was darunter sichtbar ist.
+ */
+function hits(e: { clientX: number; clientY: number }): string[] {
+  const idOf = (n: globalThis.Element) => n.closest<SVGElement>("[data-el]")?.dataset.el;
+  const at = AROUND.map(([x, y]) => document.elementsFromPoint(e.clientX + x, e.clientY + y));
+  const drawn = new Set(at.flat().filter((n) => n.getAttribute("pointer-events") !== "all").map(idOf));
+  const ids = [...new Set(at[0].map(idOf))].filter((id) => id !== undefined);
+  return [...ids.filter((id) => drawn.has(id)), ...ids.filter((id) => !drawn.has(id))];
+}
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: () => void }) {
@@ -83,8 +98,9 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
       gesture.current = handle === "rotate" ? { kind: "rotate", el: single } : { kind: "resize", start: p, el: single, handle, lines: lines(active, [single.id]) };
       return begin();
     }
-    const id = target.closest<SVGElement>("[data-el]")?.dataset.el;
-    if (cropping && id === cropping && single?.type === "photo") {
+    const under = hits(e);
+    const id = under[0];
+    if (cropping && under.includes(cropping) && single?.type === "photo") {
       gesture.current = { kind: "pan", start: p, el: single };
       return begin();
     }
@@ -197,7 +213,7 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
 
   function double(e: React.MouseEvent) {
     // Nach setPointerCapture ist die ganze Fläche das Ziel, nicht das Element unter dem Zeiger.
-    const id = document.elementFromPoint(e.clientX, e.clientY)?.closest<SVGElement>("[data-el]")?.dataset.el;
+    const id = hits(e)[0];
     const el = doc.pages[active].elements.find((x) => x.id === id);
     if (!el || locked) return;
     if (el.type === "text") return onEditText();
@@ -280,7 +296,7 @@ export function Canvas({ view, onEditText }: { view: ViewOptions; onEditText: ()
                 <rect x={el.x} y={el.y} width={el.w} height={el.h} fill="none" stroke={cropping === el.id ? "#d0357e" : "#1f6f64"} strokeWidth={2 * px} pointerEvents="none" />
                 {single && !locked && cropping !== el.id && (
                   <>
-                    <line x1={el.x + el.w / 2} x2={el.x + el.w / 2} y1={el.y} y2={el.y - 22 * px} stroke="#1f6f64" strokeWidth={px} />
+                    <line x1={el.x + el.w / 2} x2={el.x + el.w / 2} y1={el.y} y2={el.y - 22 * px} stroke="#1f6f64" strokeWidth={px} pointerEvents="none" />
                     <circle data-handle="rotate" cx={el.x + el.w / 2} cy={el.y - 22 * px} r={6 * px} fill="#fff" stroke="#1f6f64" strokeWidth={1.5 * px} style={{ cursor: "grab" }} />
                     {HANDLES.filter(([h]) => el.type !== "shape" || el.shape !== "line" || h === "e" || h === "w").map(([h, fx, fy, cursor]) => (
                       <rect key={h} data-handle={h} x={el.x + fx * el.w - 5 * px} y={el.y + fy * el.h - 5 * px} width={10 * px} height={10 * px} rx={2 * px} fill="#fff" stroke="#1f6f64" strokeWidth={1.5 * px} style={{ cursor: el.rotation ? "pointer" : cursor }} />
