@@ -3,6 +3,8 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # Reine Dokumentation ändert die Anwendung nicht. Sobald eine andere Datei dabei ist, läuft das Deployment.
+    paths-ignore: ["*.md", "docs/**"]
 concurrency:
   group: deploy
 permissions:
