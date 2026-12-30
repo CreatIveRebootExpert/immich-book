@@ -29,12 +29,12 @@ import { onlyKept } from "../imaging/keep";
 import { previewImage } from "../imaging/preview";
 import { addVersion, readBook } from "../projects";
 import { albumOf, changeBook, check, needImages, needRevision, noPlaceholder, openBook, resolvePhotos, type Agent, type OpenBook } from "./book";
-import { applyDesigns, arrange, backgroundInput, changePages, designInput, EditError, editElements, editInput, fillInput, fillPages, nextStyle, pageNumber, pagesInput, printInput, setBackground, setPrint, setStyle, styleInput } from "./edits";
+import { applyDesigns, arrange, backgroundInput, changePages, designInput, EditError, editElements, editInput, fillInput, fillPages, nextStyle, pageCount, pageIndex, pageNumber, type PageNumber, pageRef, pagesInput, printInput, setBackground, setPrint, setStyle, styleInput } from "./edits";
 import { viewPage } from "./view";
 
 const INSTRUCTIONS = `Gestaltet gedruckte Fotobücher aus Immich-Alben. Üblicher Ablauf: list_albums, create_book oder list_books, list_photos und list_design_options, dann fill_pages oder auto_layout, einzelne Stellen mit edit_elements, zum Schluss check_book und start_export.
 - Jede Änderung braucht die aktuelle „revision“ und liefert die neue. Änderungen an einem Buch deshalb nacheinander aufrufen, nicht gleichzeitig.
-- Seiten zählen ab 1. Seite 1 liegt allein rechts, danach bilden 2 und 3, 4 und 5 und so weiter je eine Doppelseite. Maße sind Millimeter ab der linken oberen Ecke der beschnittenen Seite.
+- Seiten zählen ab 1, genau wie in Editor und Vorschau. Seite 1 liegt allein rechts, danach bilden 2 und 3, 4 und 5 und so weiter je eine Doppelseite. Hat das Buch einen eigenen Umschlag, zählt er nicht mit: Seine beiden Seiten heißen „titel“ und „rueckseite“, Seite 1 ist die erste Innenseite. Maße sind Millimeter ab der linken oberen Ecke der beschnittenen Seite.
 - Für ein gestaltetes Buch: zuerst set_style (Farben und Schriften des ganzen Buchs), dann apply_design für Titel, Auftakt und Kapitel, fill_pages für reine Fotoseiten. Feinschliff wie Ornamente, Linien und Sofortbilder mit edit_elements, Kontrolle mit view_page.
 - fill_pages berechnet Maße, Abstände und Ausschnitte selbst; Hinweise der Druckprüfung stehen in jeder Antwort.
 - Gesperrte Seiten, gesperrte Personen, Freigaben, Konten und Schlüssel ändert nur der Mensch in der App. Fotos mit gesperrten Personen fehlen in list_photos oder sind schon ohne sie beschnitten. „[Person]“ steht für einen verborgenen Namen; übernimm den Platzhalter nicht in Texte.
@@ -104,33 +104,32 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
     return text({ buecher: rows.map((r) => {
       const b = readBook(r);
       const known = r.aiAllowNames ? [] : [...people, ...Object.values(b.assets).flatMap((a) => [...a.people, ...(a.faces ?? []).flatMap((f) => (f.name ? [f.name] : []))])];
-      return { book: r.id, titel: r.aiAllowNames ? r.title : hideNames(r.title, known), album: r.albumId, revision: r.revision, seiten: b.pages.length, format: `${b.print.width} × ${b.print.height} mm`, geaendert: r.updatedAt, freigaben: { bilder: r.aiAllowImages, personennamen: r.aiAllowNames } };
+      return { book: r.id, titel: r.aiAllowNames ? r.title : hideNames(r.title, known), album: r.albumId, revision: r.revision, ...pageCount(b), format: `${b.print.width} × ${b.print.height} mm`, geaendert: r.updatedAt, freigaben: { bilder: r.aiAllowImages, personennamen: r.aiAllowNames } };
     }) });
   });
 
   add("read", "read_book", "Buch lesen", "Überblick über ein Buch: Revision, Druckeinstellungen, Freigaben und je Seite Fotos, Texte und Hintergrund. Maße und Element-Kennungen liefert read_page.", { book }, async (a) => {
     const o = await openBook(agent, a.book);
     return text({
-      book: a.book, titel: o.say(o.project.title), album: o.project.albumId, revision: o.project.revision, link: link(a.book), freigaben: releases(o), druck: o.book.print, stil: o.book.style, nutzflaeche: pageShape(o.book),
+      book: a.book, titel: o.say(o.project.title), album: o.project.albumId, revision: o.project.revision, link: link(a.book), freigaben: releases(o), druck: o.book.print, stil: o.book.style, nutzflaeche: pageShape(o.book, "„titel“ und „rueckseite“", "Seite 1"),
       seiten: o.book.pages.map((p, i) => {
         const texts = p.elements.flatMap(textsOf).map((t) => o.say(t.text).slice(0, 200));
         const empty = p.elements.filter((e) => e.type === "photo" && !e.assetId).length;
-        return { seite: i + 1, ...(p.locked ? { gesperrt: true } : {}), hintergrund: backgroundOf(o, p), fotos: photosOn(p).map(o.key), ...(empty ? { leere_rahmen: empty } : {}), ...(texts.length ? { texte: texts } : {}) };
+        return { seite: pageRef(o.book.print, i), ...(p.locked ? { gesperrt: true } : {}), hintergrund: backgroundOf(o, p), fotos: photosOn(p).map(o.key), ...(empty ? { leere_rahmen: empty } : {}), ...(texts.length ? { texte: texts } : {}) };
       }),
     });
   });
 
   add("read", "read_page", "Seite lesen", "Alle Elemente einer Seite mit Kennung, Lage in mm, Ausschnitt, Effekten und Schrift, von hinten nach vorn.", { book, page: pageNumber }, async (a) => {
     const o = await openBook(agent, a.book);
-    const p = o.book.pages[a.page - 1];
-    if (!p) throw new EditError(`Seite ${a.page} gibt es nicht, das Buch hat ${o.book.pages.length} Seiten.`);
-    return text({ revision: o.project.revision, seite: a.page, lage: pageSide(a.page - 1) === "left" ? "links" : "rechts", gesperrt: p.locked, hintergrund: backgroundOf(o, p), elemente: p.elements.map((e) => elementOf(o, e)) });
+    const index = pageIndex(o.book, a.page), p = o.book.pages[index];
+    return text({ revision: o.project.revision, seite: a.page, lage: pageSide(index) === "left" ? "links" : "rechts", gesperrt: p.locked, hintergrund: backgroundOf(o, p), elemente: p.elements.map((e) => elementOf(o, e)) });
   });
 
   const describe = async (o: OpenBook) => {
     const photos = (await albumOf(agent, o)).filter((p) => !leftOut(p));
-    const pages = new Map<string, number[]>();
-    o.book.pages.forEach((p, i) => { for (const id of photosOn(p)) pages.set(id, [...(pages.get(id) ?? []), i + 1]); });
+    const pages = new Map<string, PageNumber[]>();
+    o.book.pages.forEach((p, i) => { for (const id of photosOn(p)) pages.set(id, [...(pages.get(id) ?? []), pageRef(o.book.print, i)]); });
     const all = describeAll(photos, o.privacy, o.people);
     return photos.map((p, i) => ({ assetId: p.id, out: { ...all[i], id: o.key(p.id), ...(pages.has(p.id) ? { auf_seite: pages.get(p.id) } : {}) } }));
   };
@@ -161,11 +160,10 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
     });
   });
 
-  add("read", "view_page", "Seite ansehen", "Zeigt eine Seite oder die ganze Doppelseite als Bild, so wie sie gedruckt wird. Nur mit Bildfreigabe des Buchs.", { book, page: pageNumber, spread: z.boolean().default(false).describe("ganze Doppelseite") }, async (a) => {
+  add("read", "view_page", "Seite ansehen", "Zeigt eine Seite oder die ganze Doppelseite als Bild, so wie sie gedruckt wird. Nur mit Bildfreigabe des Buchs.", { book, page: pageNumber, spread: z.boolean().default(false).describe("ganze Doppelseite, beim Umschlag beide Umschlagseiten") }, async (a) => {
     const o = await openBook(agent, a.book);
     needImages(o);
-    if (a.page > o.book.pages.length) throw new EditError(`Seite ${a.page} gibt es nicht, das Buch hat ${o.book.pages.length} Seiten.`);
-    return [jpeg(await viewPage(agent, o, a.page - 1, a.spread, signal))];
+    return [jpeg(await viewPage(agent, o, pageIndex(o.book, a.page), a.spread, signal))];
   });
 
   add("read", "view_photos", "Fotos ansehen", "Zeigt bis zu 8 Fotos verkleinert und ohne EXIF. Nur mit Bildfreigabe des Buchs.", { book, photos: z.array(photoKey).min(1).max(8) }, async (a) => {
@@ -177,7 +175,7 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
   });
 
   add("write", "create_book", "Buch anlegen", "Legt ein leeres Buch zu einem Album an. Bilder und Personennamen sind darin zunächst nicht freigegeben.", {
-    title: z.string().trim().min(1).max(120), album: z.uuid().describe("Kennung aus list_albums"), page_count: z.number().int().min(2).max(300), print: printInput.optional().describe("Abweichungen von „standarddruck“ aus list_design_options"),
+    title: z.string().trim().min(1).max(120), album: z.uuid().describe("Kennung aus list_albums"), page_count: z.number().int().min(2).max(300).describe("Seiten ohne Umschlag"), print: printInput.optional().describe("Abweichungen von „standarddruck“ aus list_design_options"),
   }, async (a) => {
     noPlaceholder(a.title);
     const print = printSchema.parse({ ...DEFAULT_PRINT, ...a.print });
@@ -186,7 +184,7 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
     await printOf(agent, fresh, {});
     if (!(await immichFor(user).albums()).some((x) => x.id === a.album)) throw new EditError("Dieses Album gibt es nicht. list_albums nennt alle.");
     const row = await db.project.create({ data: { ownerId: user.id, title: a.title, albumId: a.album, document: JSON.stringify(fresh) } });
-    return text({ book: row.id, revision: row.revision, seiten: a.page_count, link: link(row.id) });
+    return text({ book: row.id, revision: row.revision, ...pageCount(fresh), link: link(row.id) });
   });
 
   add("write", "fill_pages", "Seiten füllen", "Füllt Seiten mit Fotos und Texten nach einer Vorlage und ersetzt dabei ihren bisherigen Inhalt. Maße, Mindestabstände und Bildausschnitte berechnet die App. Mehrere Seiten in einem Aufruf sind schneller als einzelne.", {
@@ -217,13 +215,13 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
   })));
 
   add("write", "auto_layout", "Automatisch anordnen", "Ordnet das ganze Buch oder einen Seitenbereich regelbasiert und chronologisch an und ersetzt den bisherigen Inhalt. „variety“ wählt zwischen ruhigen Rastern (calm) und wechselnden Seiten mit Vollbildern, randlosen Mosaiken, Sofortbild-Collagen und Panoramen (varied, creative); die Antwort nennt, wie viele Seiten dafür gut wären. Mit Kapiteln beginnt jeder Abschnitt (lange Pause oder Ortswechsel) mit einer Kapitelseite; die Antwort nennt diese Seiten, ihre Texte änderst du mit edit_elements. Guter Ausgangspunkt, den du danach verfeinerst.", {
-    book, revision, from: pageNumber.optional(), to: pageNumber.optional(), chapters: z.boolean().default(true).describe("Kapitelseiten anlegen"), variety: z.enum(["calm", "varied", "creative"]).default("varied"),
+    book, revision, from: pageNumber.optional().describe("erste Seite des Bereichs; ohne Angabe Seite 1. Der Umschlag bleibt dann unberührt, „titel“ schließt ihn ein."), to: pageNumber.optional().describe("letzte Seite des Bereichs; ohne from und to wird das ganze Buch samt Umschlag angeordnet"), chapters: z.boolean().default(true).describe("Kapitelseiten anlegen"), variety: z.enum(["calm", "varied", "creative"]).default("varied"),
   }, async (a) => text(await changeBook(agent, a.book, a.revision, async (o) => {
     const photos = await albumOf(agent, o);
-    const range = a.from || a.to ? { from: a.from ?? 1, to: a.to ?? o.book.pages.length } : undefined;
+    const range = a.from || a.to ? { from: a.from, to: a.to } : undefined;
     const { metrics } = await loadFonts(user.id, styleFonts(o.book.style));
     const r = arrange(o.book, photos, o.project.title, makeId, range, { chapters: a.chapters, variety: a.variety, metrics });
-    const chapters = r.chapters.map((c) => ({ seite: c.page + 1, titel: o.say(c.title), zeitraum: c.overline, fotos: c.assets.length }));
+    const chapters = r.chapters.map((c) => ({ seite: pageRef(o.book.print, c.page), titel: o.say(c.title), zeitraum: c.overline, fotos: c.assets.length }));
     const wanted = suggestPages(photos, a.variety, 3.5, o.book.print.pageMultiple, a.chapters);
     const series = photos.filter(outOfSeries).length;
     const info = { nicht_untergebracht: r.omitted, ...(series ? { aus_serien_aussortiert: series } : {}), ...(a.variety !== "calm" && !range && wanted > o.book.pages.length - coverPages(o.book.print) ? { seiten_empfohlen: wanted } : {}), ...(chapters.length ? { kapitel: chapters } : {}) };
@@ -238,7 +236,7 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
     const assets = { ...o.book.assets, ...Object.fromEntries(keys.map((k) => [asset(k).id, asset(k)])) };
     const next = editElements({ ...o.book, assets }, a, asset, makeId);
     const known = new Set(o.book.pages.flatMap((p) => p.elements.map((e) => e.id)));
-    const added = next.pages.flatMap((p, i) => p.elements.flatMap((e) => (known.has(e.id) ? [] : [{ seite: i + 1, id: e.id, type: e.type }])));
+    const added = next.pages.flatMap((p, i) => p.elements.flatMap((e) => (known.has(e.id) ? [] : [{ seite: pageRef(next.print, i), id: e.id, type: e.type }])));
     return { book: next, info: added.length ? { neu: added } : {} };
   })));
 
@@ -251,14 +249,14 @@ export function buildServer(agent: Agent, signal: AbortSignal): McpServer {
     return { book: { ...setBackground(o.book, a.pages, a.background, asset), assets } };
   })));
 
-  add("write", "change_pages", "Seitenfolge ändern", "Fügt leere Seiten ein, entfernt Seiten oder verschiebt eine Seite. Dadurch kann sich ändern, welche Seiten links und rechts liegen.", { book, revision, change: pagesInput }, async (a) =>
-    text(await changeBook(agent, a.book, a.revision, async (o) => { const b = changePages(o.book, a.change, makeId); return { book: b, info: { seiten: b.pages.length } }; })));
+  add("write", "change_pages", "Seitenfolge ändern", "Fügt leere Seiten ein, entfernt Seiten oder verschiebt eine Seite. Dadurch kann sich ändern, welche Seiten links und rechts liegen. Der Umschlag bleibt immer an seinem Platz.", { book, revision, change: pagesInput }, async (a) =>
+    text(await changeBook(agent, a.book, a.revision, async (o) => { const b = changePages(o.book, a.change, makeId); return { book: b, info: pageCount(b) }; })));
 
   add("write", "set_print", "Druckeinstellungen", "Ändert Format, Beschnitt, Abstände, Auflösung oder Farbraum. Ein neues Format skaliert alle Inhalte gleichmäßig. CMYK braucht ein Farbprofil aus list_design_options.", { book, revision, settings: printInput }, async (a) =>
     text(await changeBook(agent, a.book, a.revision, async (o) => {
       await printOf(agent, o.book, a.settings);
       const b = setPrint(o.book, a.settings, makeId);
-      return { book: b, info: { seiten: b.pages.length, druck: b.print } };
+      return { book: b, info: { ...pageCount(b), druck: b.print } };
     })));
 
   add("read", "check_book", "Druckprüfung", "Prüft das ganze Buch: Auflösung, Texte im Sicherheitsbereich, Gesichter im Falz, leere Rahmen, Abstände und fehlende Fotos.", { book }, async (a) => {

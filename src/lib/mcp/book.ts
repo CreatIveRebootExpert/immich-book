@@ -10,7 +10,7 @@ import { loadFonts, usedFonts } from "../fonts/server";
 import { albumAssets, knownPeople } from "../immich/assets";
 import { blockedPeople, ownProject, readBook, saveByAgent, seriesSettings } from "../projects";
 import { annotate } from "../selection";
-import { EditError, finish } from "./edits";
+import { EditError, finish, pageRef } from "./edits";
 
 export type Agent = { user: User; token: AccessToken };
 /** Ein Buch, wie es der Agent sehen darf. `say` geht über jeden freien Text, bevor er in eine Antwort kommt. */
@@ -53,7 +53,7 @@ export async function resolvePhotos(agent: Agent, o: OpenBook, keys: string[]): 
 export async function check(agent: Agent, o: OpenBook, book: Book) {
   const assets = Object.fromEntries(Object.entries(book.assets).map(([id, a]) => [id, { ...a, name: o.key(id), faces: a.faces?.map((f) => ({ ...f, name: o.privacy.names ? f.name : null })) }]));
   const { metrics } = await loadFonts(agent.user.id, usedFonts(book));
-  return preflight({ ...book, assets }, metrics).map((i) => ({ stufe: i.level === "error" ? "Fehler" : "Hinweis", ...(i.page === null ? {} : { seite: i.page + 1 }), ...(i.elementId ? { element: i.elementId } : {}), meldung: o.say(i.message) }));
+  return preflight({ ...book, assets }, metrics).map((i) => ({ stufe: i.level === "error" ? "Fehler" : "Hinweis", ...(i.page === null ? {} : { seite: pageRef(book.print, i.page) }), ...(i.elementId ? { element: i.elementId } : {}), meldung: o.say(i.message) }));
 }
 
 export function needRevision(o: OpenBook, revision: number) {
@@ -72,7 +72,7 @@ export async function changeBook(agent: Agent, id: string, revision: number, edi
   const { book, info } = await edit(o);
   const next = finish(o.book, book);
   const before = new Set(o.book.pages.map((p) => JSON.stringify(p)));
-  const pages = next.pages.flatMap((p, i) => (before.has(JSON.stringify(p)) ? [] : [i + 1]));
+  const pages = next.pages.flatMap((p, i) => (before.has(JSON.stringify(p)) ? [] : [pageRef(next.print, i)]));
   if (JSON.stringify(next) === JSON.stringify(o.book)) return { revision, geaendert: false, ...info };
   const saved = await saveByAgent(agent.token, o.project, next, snapshot);
   if (saved === null) throw new HttpError(409, "Das Buch wurde gerade gleichzeitig geändert. Lies es neu und versuche es noch einmal.", "conflict");

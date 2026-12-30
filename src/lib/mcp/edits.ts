@@ -1,9 +1,9 @@
-import { reformat } from "../book/cover";
+import { pageLabel, reformat } from "../book/cover";
 import { z } from "zod";
 import { emptyPage, BACKGROUNDS } from "../book/presets";
 import { pageSide, pictureRect, coverPages, pagePrint } from "../book/geometry";
 import { ACROSS, backgroundSchema, bookSchema, captionSchema, color, cropSchema, elementSchema, frameSchema, NO_EFFECTS, pageSchema, PHOTO_DEFAULTS, POLAROID, polaroidSchema, printSchema, SHAPES, styleSchema, TEXT_DEFAULTS, TEXT_ROLES, coverSchema, type Frame } from "../book/schema";
-import type { Asset, Background, Book, BookStyle, Element, PhotoElement, ShapeElement } from "../book/types";
+import type { Asset, Background, Book, BookStyle, Element, PhotoElement, PrintSettings, ShapeElement } from "../book/types";
 import { captionStyle, restyle, roleProps, styleTexts } from "../design/apply";
 import { FRAMES, makeFrame, styleFrame } from "../design/frames";
 import { designById, designPages, placeDesign } from "../design/layouts";
@@ -20,12 +20,23 @@ import { MAX_PHOTOS, templateById } from "../layout/templates";
 export class EditError extends Error {}
 const fail = (message: string): never => { throw new EditError(message); };
 
-/** Seiten zählen für Agenten wie in der Oberfläche ab 1. */
-export const pageNumber = z.number().int().min(1).max(300);
-function pageAt(book: Book, number: number) {
-  const page = book.pages[number - 1];
-  if (!page) return fail(`Seite ${number} gibt es nicht, das Buch hat ${book.pages.length} Seiten.`);
-  return page.locked ? fail(`Seite ${number} ist gesperrt. Entsperren kann sie nur der Mensch im Editor.`) : page;
+/** Seiten zählen für Agenten wie in Editor und Vorschau: ab 1, der Umschlag zählt nicht mit und hat eigene Namen. */
+const COVER = ["titel", "rueckseite"] as const;
+const insideNumber = z.number().int().min(1).max(300);
+export const pageNumber = z.union([insideNumber, z.enum(COVER)]).describe("Seitenzahl wie im Editor; „titel“ und „rueckseite“ nur bei Büchern mit eigenem Umschlag");
+export type PageNumber = z.infer<typeof pageNumber>;
+/** Angabe für den Agenten zu einem Index in `book.pages`; Gegenstück zu `pageIndex` */
+export const pageRef = (print: PrintSettings, index: number): PageNumber => (index < coverPages(print) ? COVER[index] : index + 1 - coverPages(print));
+export const pageCount = (book: Book) => ({ seiten: book.pages.length - coverPages(book.print), ...(book.print.cover ? { umschlag: [...COVER] } : {}) });
+export function pageIndex(book: Book, page: PageNumber): number {
+  const c = coverPages(book.print);
+  if (typeof page === "string") return c ? COVER.indexOf(page) : fail(`Dieses Buch hat keinen eigenen Umschlag, „${page}“ gibt es nur mit Umschlag. Seite 1 ist hier der Titel.`);
+  const index = page - 1 + c;
+  return book.pages[index] ? index : fail(`Seite ${page} gibt es nicht, das Buch hat ${book.pages.length - c} ${c ? "Innenseiten" : "Seiten"}.`);
+}
+function pageAt(book: Book, index: number) {
+  const page = book.pages[index];
+  return page.locked ? fail(`${pageLabel(book.print, index)} ist gesperrt. Entsperren kann sie nur der Mensch im Editor.`) : page;
 }
 const backgroundById = (id: string): Background => BACKGROUNDS.find((b) => b.id === id)?.value ?? fail(`Den Hintergrund „${id}“ gibt es nicht. list_design_options nennt alle.`);
 
@@ -41,7 +52,7 @@ export function finish(before: Book, after: Book): Book {
   const book = bookSchema.parse({ ...after, assets: Object.fromEntries(used) });
   before.pages.forEach((p, i) => {
     // Durch das Schema, damit die Reihenfolge der Felder nicht zählt
-    if (p.locked && JSON.stringify(pageSchema.parse(p)) !== JSON.stringify(book.pages[i])) fail(`Seite ${i + 1} ist gesperrt und würde sich ändern oder verschieben. Entsperren kann sie nur der Mensch im Editor.`);
+    if (p.locked && JSON.stringify(pageSchema.parse(p)) !== JSON.stringify(book.pages[i])) fail(`${pageLabel(before.print, i)} ist gesperrt und würde sich ändern oder verschieben. Entsperren kann sie nur der Mensch im Editor.`);
   });
   return book;
 }
@@ -57,39 +68,42 @@ export const fillInput = z.object({
 
 export function fillPages(book: Book, list: z.infer<typeof fillInput>[], asset: (key: string) => Asset, makeId: () => string, allowRepeat: boolean): Book {
   const pages = [...book.pages];
-  const targets = new Set(list.map((x) => x.page));
+  const targets = new Set(list.map((x) => pageIndex(book, x.page)));
   if (targets.size !== list.length) fail("Eine Seite kommt mehrfach vor.");
   const placed = new Map<string, number>();
-  book.pages.forEach((p, i) => { if (!targets.has(i + 1)) for (const e of p.elements) if (e.type === "photo" && e.assetId) placed.set(e.assetId, i + 1); });
+  book.pages.forEach((p, i) => { if (!targets.has(i)) for (const e of p.elements) if (e.type === "photo" && e.assetId) placed.set(e.assetId, i); });
   for (const want of list) {
-    const page = pageAt(book, want.page);
+    const index = pageIndex(book, want.page), label = pageLabel(book.print, index);
+    const page = pageAt(book, index);
     const photos = want.photos.map(asset);
     for (const [i, p] of photos.entries()) {
       const at = placed.get(p.id);
-      if (at !== undefined && !allowRepeat) fail(`Foto ${want.photos[i]} liegt schon auf Seite ${at}. Mit allow_repeat ist das erlaubt.`);
-      placed.set(p.id, want.page);
+      if (at !== undefined && !allowRepeat) fail(`Foto ${want.photos[i]} liegt schon auf ${at < coverPages(book.print) ? "der " : ""}${pageLabel(book.print, at)}. Mit allow_repeat ist das erlaubt.`);
+      placed.set(p.id, index);
     }
     const content = { title: want.title || undefined, caption: want.caption || undefined };
     const background = want.background ? backgroundById(want.background) : page.background;
     let elements: Element[] = [];
     if (photos.length || content.title || content.caption) {
-      const side = pageSide(want.page - 1);
-      const template = want.template ? (templateById(want.template) ?? fail(`Die Vorlage „${want.template}“ gibt es nicht. list_design_options nennt alle.`)) : rankTemplates(photos, pagePrint(book.print, want.page - 1), side, content)[0];
-      if (!template) return fail(`Seite ${want.page}: Dafür gibt es keine Vorlage. Bildtexte brauchen mindestens ein Foto.`);
-      if (template.photos !== photos.length) fail(`Seite ${want.page}: Die Vorlage „${template.id}“ braucht ${template.photos} Fotos, angegeben sind ${photos.length}.`);
+      const side = pageSide(index);
+      const template = want.template ? (templateById(want.template) ?? fail(`Die Vorlage „${want.template}“ gibt es nicht. list_design_options nennt alle.`)) : rankTemplates(photos, pagePrint(book.print, index), side, content)[0];
+      if (!template) return fail(`${label}: Dafür gibt es keine Vorlage. Bildtexte brauchen mindestens ein Foto.`);
+      if (template.photos !== photos.length) fail(`${label}: Die Vorlage „${template.id}“ braucht ${template.photos} Fotos, angegeben sind ${photos.length}.`);
       for (const role of ["title", "caption"] as const)
-        if (content[role] && !template.texts.includes(role)) fail(`Seite ${want.page}: ${want.template ? `Die Vorlage „${template.id}“ hat` : `Für ${photos.length} Fotos mit diesen Texten gibt es`} keinen Platz für ${role}. Wähle eine passende Vorlage oder setze den Text mit edit_elements.`);
-      elements = styleTexts(applyTemplate({ template, photos, print: pagePrint(book.print, want.page - 1), side, makeId, ...content }).elements, book.style, background, want.font ?? templateFont(book));
+        if (content[role] && !template.texts.includes(role)) fail(`${label}: ${want.template ? `Die Vorlage „${template.id}“ hat` : `Für ${photos.length} Fotos mit diesen Texten gibt es`} keinen Platz für ${role}. Wähle eine passende Vorlage oder setze den Text mit edit_elements.`);
+      elements = styleTexts(applyTemplate({ template, photos, print: pagePrint(book.print, index), side, makeId, ...content }).elements, book.style, background, want.font ?? templateFont(book));
     }
-    pages[want.page - 1] = { ...page, background, elements };
+    pages[index] = { ...page, background, elements };
   }
   return { ...book, pages };
 }
 
 /** Regelbasierte Anordnung; bei einem Seitenbereich bleiben die übrigen Seiten und ihre Fotos unberührt. */
-export function arrange(book: Book, photos: Asset[], title: string, makeId: () => string, range?: { from: number; to: number }, options: { chapters?: boolean; variety?: Variety; metrics?: GetMetrics } = {}): { book: Book; omitted: number; chapters: Chapter[] } {
-  if (range && (range.from > range.to || range.to > book.pages.length)) fail(`Der Bereich ${range.from} bis ${range.to} passt nicht zu ${book.pages.length} Seiten.`);
-  const inside = (i: number) => !range || (i >= range.from - 1 && i <= range.to - 1);
+export function arrange(book: Book, photos: Asset[], title: string, makeId: () => string, range?: { from?: PageNumber; to?: PageNumber }, options: { chapters?: boolean; variety?: Variety; metrics?: GetMetrics } = {}): { book: Book; omitted: number; chapters: Chapter[] } {
+  // Der Umschlag gehört nur zum Bereich, wenn er ausdrücklich genannt ist.
+  const from = range ? pageIndex(book, range.from ?? 1) : 0, to = range?.to ? pageIndex(book, range.to) : book.pages.length - 1;
+  if (from > to) fail(`Der Bereich ist leer: ${pageLabel(book.print, from)} liegt hinter ${pageLabel(book.print, to)}.`);
+  const inside = (i: number) => i >= from && i <= to;
   if (!book.pages.some((p, i) => inside(i) && !p.locked)) fail("Alle diese Seiten sind gesperrt.");
   const r = arrangeBook({ pages: book.pages.map((p, i) => (inside(i) ? p : { ...p, locked: true })), photos, print: book.print, style: book.style, title, makeId, ...options });
   return { book: { ...book, pages: r.pages.map((p, i) => ({ ...p, locked: book.pages[i].locked })) }, omitted: r.omitted, chapters: r.chapters };
@@ -179,26 +193,29 @@ function patch(el: Element, set: Fields, asset: (key: string) => Asset, book: Bo
 
 export function editElements(book: Book, o: z.infer<z.ZodObject<typeof editInput>>, asset: (key: string) => Asset, makeId: () => string): Book {
   const pages = [...book.pages];
-  const locate = (number: number, id: string) => {
-    pageAt(book, number);
-    const elements = pages[number - 1].elements;
+  const locate = (index: number, id: string) => {
+    pageAt(book, index);
+    const elements = pages[index].elements;
     const at = elements.findIndex((e) => e.id === id);
-    return at < 0 ? fail(`Auf Seite ${number} gibt es kein Element ${id}. read_page nennt die Kennungen.`) : { elements: [...elements], at };
+    return at < 0 ? fail(`${pageLabel(book.print, index)}: Hier gibt es kein Element ${id}. read_page nennt die Kennungen.`) : { elements: [...elements], at };
   };
-  const put = (number: number, elements: Element[]) => { pages[number - 1] = { ...pages[number - 1], elements }; };
-  for (const { page, id, set } of o.change) {
+  const put = (index: number, elements: Element[]) => { pages[index] = { ...pages[index], elements }; };
+  for (const { page: ref, id, set } of o.change) {
+    const page = pageIndex(book, ref);
     const { elements, at } = locate(page, id);
     wrongFields(set, elements[at].type);
     const [el] = elements.splice(at, 1);
     elements.splice(set.layer === "front" ? elements.length : set.layer === "back" ? 0 : at, 0, patch(el, set, asset, book));
     put(page, elements);
   }
-  for (const { page, id } of o.remove) {
+  for (const { page: ref, id } of o.remove) {
+    const page = pageIndex(book, ref);
     const { elements, at } = locate(page, id);
     elements.splice(at, 1);
     put(page, elements);
   }
-  for (const { page, type, ...set } of o.add) {
+  for (const { page: ref, type, ...set } of o.add) {
+    const page = pageIndex(book, ref);
     wrongFields(set, type);
     const target = pageAt(book, page);
     if (type === "shape" && !set.shape) fail("Bei einer Form fehlt die Angabe shape.");
@@ -213,7 +230,7 @@ export function editElements(book: Book, o: z.infer<z.ZodObject<typeof editInput
         case "ornament": return { ...base, type, ornament, art: null, color: colors.ornament, flip: false };
       }
     };
-    put(page, [...pages[page - 1].elements, elementSchema.parse(patch(blank(), set, asset, book))]);
+    put(page, [...pages[page].elements, elementSchema.parse(patch(blank(), set, asset, book))]);
   }
   return { ...book, pages };
 }
@@ -223,35 +240,35 @@ export const backgroundInput = z.union([
   ...backgroundSchema.options.slice(0, 3) as [typeof backgroundSchema.options[0], typeof backgroundSchema.options[1], typeof backgroundSchema.options[2]],
   z.object({ type: z.literal("photo"), photo: z.string(), blur: unit.default(0.5), tint: color.default("#ffffff"), tintOpacity: unit.default(0.35) }),
 ]);
-export function setBackground(book: Book, numbers: number[] | "all", value: z.infer<typeof backgroundInput>, asset: (key: string) => Asset): Book {
+export function setBackground(book: Book, numbers: PageNumber[] | "all", value: z.infer<typeof backgroundInput>, asset: (key: string) => Asset): Book {
   let bg: Background;
   if (typeof value === "string") bg = backgroundById(value);
   else if (value.type === "photo") { const { photo, ...rest } = value; bg = { ...rest, assetId: asset(photo).id }; }
   else bg = value;
-  if (numbers !== "all") for (const n of numbers) pageAt(book, n);
-  return { ...book, pages: book.pages.map((p, i) => ((numbers === "all" ? !p.locked : numbers.includes(i + 1)) ? { ...p, background: bg } : p)) };
+  const targets = numbers === "all" ? null : numbers.map((n) => pageIndex(book, n));
+  for (const i of targets ?? []) pageAt(book, i);
+  return { ...book, pages: book.pages.map((p, i) => ((targets ? targets.includes(i) : !p.locked) ? { ...p, background: bg } : p)) };
 }
 
 export const pagesInput = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("add"), count: z.number().int().min(1).max(100), after: z.number().int().min(0).max(300).optional().describe("Seite, hinter der eingefügt wird; ohne Angabe am Ende") }),
-  z.object({ action: z.literal("remove"), pages: z.array(pageNumber).min(1).max(300) }),
-  z.object({ action: z.literal("move"), page: pageNumber, to: pageNumber }),
+  z.object({ action: z.literal("add"), count: z.number().int().min(1).max(100), after: z.number().int().min(0).max(300).optional().describe("Seite, hinter der eingefügt wird; 0 für ganz vorn (im Innenteil), ohne Angabe am Ende") }),
+  z.object({ action: z.literal("remove"), pages: z.array(insideNumber).min(1).max(300) }),
+  z.object({ action: z.literal("move"), page: insideNumber, to: insideNumber }),
 ]);
 export function changePages(book: Book, o: z.infer<typeof pagesInput>, makeId: () => string): Book {
   let pages = [...book.pages];
   const c = coverPages(book.print);
-  if (c && (o.action === "remove" ? o.pages.some((n) => n <= c) : o.action === "move" ? Math.min(o.page, o.to) <= c : (o.after ?? c) < c)) fail("Seite 1 (Titel) und 2 (Rückseite) bilden den Umschlag und bleiben an ihrem Platz.");
   if (o.action === "add") {
-    const at = o.after ?? pages.length;
-    if (at > pages.length) fail(`Seite ${at} gibt es nicht.`);
+    const at = o.after === undefined ? pages.length : o.after === 0 ? c : pageIndex(book, o.after) + 1;
     pages.splice(at, 0, ...Array.from({ length: o.count }, () => emptyPage(makeId())));
   } else if (o.action === "remove") {
-    for (const n of o.pages) pageAt(book, n);
-    pages = pages.filter((_, i) => !o.pages.includes(i + 1));
+    const gone = o.pages.map((n) => pageIndex(book, n));
+    for (const i of gone) pageAt(book, i);
+    pages = pages.filter((_, i) => !gone.includes(i));
   } else {
-    pageAt(book, o.page);
-    if (o.to > pages.length) fail(`Seite ${o.to} gibt es nicht.`);
-    pages.splice(o.to - 1, 0, ...pages.splice(o.page - 1, 1));
+    const from = pageIndex(book, o.page), to = pageIndex(book, o.to);
+    pageAt(book, from);
+    pages.splice(to, 0, ...pages.splice(from, 1));
   }
   const m = book.print.pageMultiple;
   if (pages.length < c + 2 || pages.length > 300 + c || (pages.length - c) % m) fail(`Das ergäbe ${pages.length - c} ${c ? "Innenseiten" : "Seiten"}. Erlaubt sind 2 bis 300 in Schritten von ${m}.`);
@@ -266,29 +283,30 @@ export function setPrint(book: Book, settings: z.infer<typeof printInput>, makeI
 }
 
 export const designInput = z.object({
-  page: pageNumber.describe("bei Doppelseiten eine der beiden Seiten"),
+  page: pageNumber.describe("Seitenzahl wie im Editor, bei Doppelseiten eine der beiden Seiten; „titel“ und „rueckseite“ nur bei Büchern mit eigenem Umschlag"),
   design: z.string().describe("Kennung einer Gestaltung aus list_design_options"),
   photos: z.array(z.string()).max(MAX_PHOTOS).describe("Foto-Kennungen in der Reihenfolge der Gestaltung, das große Foto zuerst"),
   frame: z.enum(FRAMES).optional().describe("Schmuckrahmen statt der Sofortbilder; ohne Angabe wie in der Gestaltung vorgesehen"),
   texts: z.object({ overline: z.string().max(200), title: z.string().max(200), subtitle: z.string().max(400), body: z.string().max(4000), caption: z.string().max(300) }).partial().strict().default({}).describe("Texte je Rolle; weggelassene Rollen bleiben leer"),
 }).strict();
-export function applyDesigns(book: Book, list: z.infer<typeof designInput>[], asset: (key: string) => Asset, makeId: () => string, metrics: GetMetrics): { book: Book; tight: { seite: number; text: string }[] } {
+export function applyDesigns(book: Book, list: z.infer<typeof designInput>[], asset: (key: string) => Asset, makeId: () => string, metrics: GetMetrics): { book: Book; tight: { seite: PageNumber; text: string }[] } {
   let pages = book.pages;
   const done = new Set<number>();
-  const tight: { seite: number; text: string }[] = [];
+  const tight: { seite: PageNumber; text: string }[] = [];
   for (const want of list) {
     const design = designById(want.design) ?? fail(`Die Gestaltung „${want.design}“ gibt es nicht. list_design_options nennt alle.`);
-    pageAt(book, want.page);
-    if (want.photos.length > design.photos) fail(`Seite ${want.page}: Die Gestaltung „${design.id}“ fasst ${design.photos} Fotos, angegeben sind ${want.photos.length}.`);
+    const index = pageIndex(book, want.page), label = pageLabel(book.print, index);
+    pageAt(book, index);
+    if (want.photos.length > design.photos) fail(`${label}: Die Gestaltung „${design.id}“ fasst ${design.photos} Fotos, angegeben sind ${want.photos.length}.`);
     const alien = Object.entries(want.texts).filter(([k, v]) => v?.trim() && !design.texts.some((t) => t === k)).map(([k]) => k);
-    if (alien.length) fail(`Seite ${want.page}: Die Gestaltung „${design.id}“ hat keinen Platz für ${alien.join(", ")}.`);
-    const at = designPages(design, pages.length, want.page - 1, !!book.print.cover) ?? fail(`Seite ${want.page} gehört zu keiner Doppelseite, „${design.id}“ braucht eine.`);
+    if (alien.length) fail(`${label}: Die Gestaltung „${design.id}“ hat keinen Platz für ${alien.join(", ")}.`);
+    const at = designPages(design, pages.length, index, !!book.print.cover) ?? fail(`${label} gehört zu keiner Doppelseite, „${design.id}“ braucht eine.`);
     for (const i of at) {
-      pageAt(book, i + 1);
-      if (done.has(i)) fail(`Seite ${i + 1} kommt mehrfach vor.`);
+      pageAt(book, i);
+      if (done.has(i)) fail(`${pageLabel(book.print, i)} kommt mehrfach vor.`);
       done.add(i);
     }
-    const r = placeDesign({ ...book, pages }, want.page - 1, { design, photos: want.photos.map(asset), texts: want.texts, frame: want.frame, makeId, metrics });
+    const r = placeDesign({ ...book, pages }, index, { design, photos: want.photos.map(asset), texts: want.texts, frame: want.frame, makeId, metrics });
     pages = r.pages;
     tight.push(...r.tight.map((text) => ({ seite: want.page, text })));
   }
