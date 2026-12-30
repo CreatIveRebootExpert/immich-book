@@ -8,8 +8,9 @@ const n = (v: number) => Math.round(v * 1000) / 1000;
 const inset = (r: Rect, x: number, y = x): Rect => ({ x: r.x + x, y: r.y + y, w: r.w - 2 * x, h: r.h - 2 * y });
 const box = (r: Rect) => `M${n(r.x)} ${n(r.y)}h${n(r.w)}v${n(r.h)}h${n(-r.w)}z`;
 const poly = (p: number[][]) => `M${p.map(([x, y]) => `${n(x)} ${n(y)}`).join("L")}Z`;
-const fill = (d: string, color: string, opacity?: number) => h("path", { d, fill: color, "fill-rule": "evenodd", "fill-opacity": opacity });
-const line = (d: string, color: string, width: number, opacity?: number) => h("path", { d, fill: "none", stroke: color, "stroke-width": n(width), "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-opacity": opacity });
+/** Durchscheinende Flächen und Linien (Schatten, Verlauf, Knicke) lassen den Zeiger durch: Sie liegen teils über der ganzen Öffnung. */
+const fill = (d: string, color: string, opacity?: number) => h("path", { d, fill: color, "fill-rule": "evenodd", "fill-opacity": opacity, "pointer-events": opacity === undefined ? undefined : "none" });
+const line = (d: string, color: string, width: number, opacity?: number) => h("path", { d, fill: "none", stroke: color, "stroke-width": n(width), "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-opacity": opacity, "pointer-events": opacity === undefined ? undefined : "none" });
 const dark = (c: string, t: number) => mix(c, "#1c0f05", t);
 const pale = (c: string, t: number) => mix(c, "#ffffff", t);
 /** Fester „Zufall“: Editor und Druck müssen dieselben Ränder zeichnen. */

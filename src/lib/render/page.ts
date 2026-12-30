@@ -72,7 +72,7 @@ function shadowNodes(el: PhotoElement): Node[] {
   const round = el.polaroid || el.frame ? 0 : el.radius;
   return (!el.polaroid && el.frame ? frameOutline(el, el.frame) : [el]).flatMap((r) => Array.from({ length: steps }, (_, i) => {
     const grow = reach * (1 - (2 * i) / steps) * 0.6;
-    return h("rect", { x: n(r.x - grow), y: n(r.y - grow + reach * 0.4), width: n(Math.max(0, r.w + 2 * grow)), height: n(Math.max(0, r.h + 2 * grow)), rx: n(Math.max(0, grow) + round) || undefined, fill: "#000000", "fill-opacity": n((el.shadow * 0.5) / steps) });
+    return h("rect", { x: n(r.x - grow), y: n(r.y - grow + reach * 0.4), width: n(Math.max(0, r.w + 2 * grow)), height: n(Math.max(0, r.h + 2 * grow)), rx: n(Math.max(0, grow) + round) || undefined, fill: "#000000", "fill-opacity": n((el.shadow * 0.5) / steps), "pointer-events": "none" });
   }));
 }
 
