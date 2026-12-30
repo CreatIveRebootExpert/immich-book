@@ -141,3 +141,11 @@ npm run check        # Lint, Typen, Unit-Tests
 npm run test:e2e     # Abläufe im Browser gegen Nachbauten
 npm run test:docker  # Gesamtablauf im Container
 ```
+
+## Lizenz
+
+Copyright (C) 2026 CreatIveRebootExpert. Der Code steht unter der [GNU AGPL, Version 3](LICENSE) (`AGPL-3.0-only`). Wer eine veränderte Fassung weitergibt oder anderen über das Netz anbietet, muss deren Quellcode zugänglich machen.
+
+Die Schriften in `public/fonts` haben eigene Lizenzen, siehe `public/fonts/licenses`.
+
+Dies ist ein inoffizielles Projekt und nicht mit Immich verbunden. Sicherheitslücken bitte wie in [SECURITY.md](SECURITY.md) beschrieben melden.
